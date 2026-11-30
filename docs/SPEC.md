@@ -1550,6 +1550,55 @@ A tour that has not been staffed yet is skipped rather than mailed to
 nobody, so staff the tour before Tuesday morning for the first send to
 go out.
 
+## Basic info sheets
+
+Nothing to do with a tour. When she processes applications she downloads
+the basic info sheets out of Ravenna, one page per applicant, and before
+printing them she writes the same lines in the empty space under the
+siblings:
+
+    Marital Status:
+    Tour:
+    PI:
+    Assessment:
+    FA:
+    SIB:
+    Notes
+
+She used to put those on a page at a time in Adobe. **Middle School
+Tours > Basic Info Sheets...** does it instead: she drops the download
+into the dialog, sees the first page as it will print, and saves the
+marked up file to her Drive.
+
+**Her page is not rebuilt, it is written on.** The photograph, the
+headings and the layout come through exactly as Ravenna made them, which
+is the whole point: a sheet the admissions office recognizes.
+
+Apps Script cannot write on a PDF, so the work happens in the dialog,
+in her own browser, where it can:
+
+- **pdf.js** reads where the printing on each page runs out, ignoring
+  the header and the footer URL, and that is where her lines start.
+- **pdf-lib** draws them, left-aligned with the printing above and in
+  the same hand on every page.
+- Both are pinned to a version, so an update to either cannot change
+  what her sheets look like. If the school network will not reach them,
+  the script fetches them itself and hands them to the dialog.
+- A page with more on it than usual leaves less white space, so the
+  lines are set smaller rather than written over the printing.
+
+The file is read in her browser and goes nowhere until she presses save,
+and then it goes to her own Drive, named after the download with
+"- marked up" after it.
+
+The wording and the size are hers, on the Settings sheet as **Basic Info
+Sheet Lines** (one line to a bar) and **Basic Info Sheet Size**. She can
+change them in the dialog for one batch, or save them as her own.
+
+Because the finished file is saved to Drive, this is the first thing in
+the script to need Drive itself, so the next run after pasting it asks
+her to allow that.
+
 ## The tests
 
     sh tests/run.sh

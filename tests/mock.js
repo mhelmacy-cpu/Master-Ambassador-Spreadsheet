@@ -471,7 +471,50 @@ function makeMock() {
         .replace(/mm/g, pad(d.getMonth() + 1))
         .replace(/dd/g, pad(d.getDate()));
     },
-    sleep: function () {}
+    sleep: function () {},
+    /* Enough of these for the basic info sheets: the dialog hands the
+     * marked up file back as base64 and the script turns it into a file
+     * on her Drive. */
+    base64Decode: function (b64) {
+      return Array.prototype.slice.call(Buffer.from(String(b64), 'base64'));
+    },
+    base64Encode: function (bytes) {
+      return Buffer.from(bytes).toString('base64');
+    },
+    newBlob: function (bytes, type, name) {
+      return {
+        bytes: bytes, type: type, name: name,
+        getName: function () { return this.name; },
+        getBytes: function () { return this.bytes; },
+        getContentType: function () { return this.type; }
+      };
+    }
+  };
+
+  global.__drive = [];
+  global.DriveApp = {
+    createFile: function (blob) {
+      const file = {
+        blob: blob,
+        id: 'file' + (global.__drive.length + 1),
+        getName: function () { return blob.getName(); },
+        getUrl: function () { return 'https://drive.example/' + this.id; },
+        getBlob: function () { return blob; }
+      };
+      global.__drive.push(file);
+      return file;
+    }
+  };
+
+  global.__fetched = [];
+  global.UrlFetchApp = {
+    fetch: function (url) {
+      global.__fetched.push(url);
+      return {
+        getResponseCode: function () { return 200; },
+        getContentText: function () { return '/* ' + url + ' */'; }
+      };
+    }
   };
 
   global.PropertiesService = {

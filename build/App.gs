@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-11-20 d';
+var BUILD_ = '2026-11-30 a';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -206,6 +206,12 @@ var DEFAULT_SETTINGS = [
   /* What a parent's tag says where she ticks "current LREI parent". Her
    * own sheet says "Current LREI Family"; either is a cell away. */
   ['Current Parent Line', 'Current LREI Parent'],
+  /* What goes in the empty space on a basic info sheet, one line to a
+   * bar. Nothing to do with a tour: it is what she writes on an
+   * applicant's sheet before she prints it. */
+  ['Basic Info Sheet Lines',
+    'Marital Status: | Tour: | PI: | Assessment: | FA: | SIB: | Notes'],
+  ['Basic Info Sheet Size', '18'],
   ['Lobby Greeters Needed', '3'],
   ['Table Greeters Needed', '2'],
   /* The greeting job downstairs is not staffed from the roster any more:
@@ -2823,6 +2829,29 @@ function settingRaw_(key) {
     if (trim_(data[i][0]) === key) return data[i][1];
   }
   return '';
+}
+
+/**
+ * Write a setting, from a dialog where she has changed one.
+ *
+ * The row is hers if it is already there; a setting the sheet has never
+ * had is added at the bottom rather than quietly dropped.
+ */
+function setSetting_(key, value) {
+  const s = sheet_(SHEETS.SETTINGS);
+  const data = rows_(SHEETS.SETTINGS);
+  for (let i = 0; i < data.length; i++) {
+    if (trim_(data[i][0]) === key) {
+      s.getRange(i + 2, 2).setValue(value);
+      clearReadCache_();
+      return i + 2;
+    }
+  }
+  const at = Math.max(s.getLastRow(), 1) + 1;
+  s.getRange(at, 2).setNumberFormat('@');
+  s.getRange(at, 1, 1, 2).setValues([[key, value]]);
+  clearReadCache_();
+  return at;
 }
 
 /** Visitors on a given tour date. */
@@ -8941,6 +8970,305 @@ function disableReminders() {
 }
 
 /* =========================================================
+ * BASIC INFO SHEETS
+ *
+ * Nothing to do with a tour. When she processes applications she
+ * downloads the basic info sheets out of Ravenna, one page per
+ * applicant, and before printing them she puts the same few lines in
+ * the empty space under the siblings: Marital Status, Tour, PI,
+ * Assessment, FA, SIB, Notes. She used to do that a page at a time in
+ * Adobe.
+ *
+ * This does it for her, and it does it without touching her page: the
+ * download keeps its photograph, its headings and its layout, and the
+ * lines are drawn into the white space below them.
+ *
+ * The work happens in the dialog, in her own browser, because Apps
+ * Script cannot write on a PDF and the browser can. Two libraries come
+ * down from the internet to do it: pdf.js reads where the printing on
+ * each page runs out, and pdf-lib draws the lines underneath. The file
+ * itself never goes anywhere until she saves it, and then it goes to
+ * her own Drive.
+ * ========================================================= */
+
+/* What she writes under the sheet, as it comes out of the box. Hers to
+ * change: the Settings sheet holds the same list, one line to a bar,
+ * and the dialog can write her wording back into it. */
+var BASIC_INFO_LINES_ = ['Marital Status:', 'Tour:', 'PI:', 'Assessment:',
+  'FA:', 'SIB:', 'Notes'];
+
+/* How big the lines are printed, in points. Medium is the size of her
+ * own handwritten sheets. */
+var BASIC_INFO_SIZES_ = [
+  { name: 'Small', size: 15 },
+  { name: 'Medium', size: 18 },
+  { name: 'Large', size: 22 }
+];
+
+/* The two libraries, pinned to a version so an update cannot change
+ * what her sheets look like. If her network will not reach them, the
+ * script fetches them itself and hands them to the dialog. */
+var BASIC_INFO_LIB_ = {
+  pdflib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js',
+  pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+};
+
+/** Her lines, from Settings if she has changed them there. */
+function basicInfoLines_() {
+  const raw = setting_('Basic Info Sheet Lines', BASIC_INFO_LINES_.join(' | '));
+  const out = String(raw).split(/\s*\|\s*|\n/).map(trim_)
+    .filter(function (l) { return l !== ''; });
+  return out.length ? out : BASIC_INFO_LINES_.slice();
+}
+
+function api_basicInfoSetup() {
+  return {
+    lines: basicInfoLines_(),
+    sizes: BASIC_INFO_SIZES_,
+    size: Number(setting_('Basic Info Sheet Size', '18')) || 18,
+    lib: BASIC_INFO_LIB_
+  };
+}
+
+/** Her wording, kept on the Settings sheet so it is hers to edit. */
+function api_basicInfoSaveLines(text, size) {
+  const lines = String(text || '').split('\n').map(trim_)
+    .filter(function (l) { return l !== ''; });
+  if (!lines.length) throw new Error('There is nothing to put on the sheets.');
+  setSetting_('Basic Info Sheet Lines', lines.join(' | '));
+  if (size) setSetting_('Basic Info Sheet Size', String(Number(size) || 18));
+  return { lines: lines.length };
+}
+
+/**
+ * A library, fetched by the script rather than by her browser.
+ *
+ * Only used where the school network will not reach the one it needs.
+ * Google's side of things is doing the fetching, so a blocked network
+ * on her end stops being the end of it.
+ */
+function api_basicInfoLibrary(which) {
+  const url = BASIC_INFO_LIB_[which];
+  if (!url) throw new Error('No library called ' + which);
+  const got = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (got.getResponseCode() !== 200) {
+    throw new Error('Could not fetch ' + which + ': ' + got.getResponseCode());
+  }
+  return got.getContentText();
+}
+
+/**
+ * The marked-up file, saved to her Drive so she can open and print it.
+ *
+ * It comes back from the dialog as text, because that is the only shape
+ * a browser can hand a file back in.
+ */
+function api_basicInfoSave(name, b64) {
+  const clean = trim_(String(name || '')).replace(/\.pdf$/i, '') || 'Basic Info Sheets';
+  const title = clean + ' - marked up';
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf',
+    title + '.pdf');
+  const file = DriveApp.createFile(blob);
+  return { url: file.getUrl(), name: file.getName() };
+}
+
+/**
+ * The dialog she drops the download into.
+ *
+ * Everything in it happens in the browser until she presses save: the
+ * file is read there, the lines are drawn there, and the page she sees
+ * is the page that will print.
+ */
+function showBasicInfoDialog() {
+  const setup = api_basicInfoSetup();
+  const html =
+    '<style>' + DIALOG_CSS_ +
+    '.drop{border:2px dashed #bbb;border-radius:6px;padding:18px;text-align:center;' +
+    'color:#555;background:#fafafa;}' +
+    '.drop.over{border-color:#a8322a;background:#fff4f3;}' +
+    '.sizes button{margin-right:6px;background:#fff;color:#a8322a;}' +
+    '.sizes button.on{background:#a8322a;color:#fff;border-color:#a8322a;}' +
+    'textarea{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px;}' +
+    '#sheet{margin-top:10px;text-align:center;}' +
+    '#sheet canvas{max-width:100%;border:1px solid #ddd;box-shadow:0 1px 4px #0002;}' +
+    '</style>' +
+    '<h2>Basic info sheets</h2>' +
+    '<p class="sub">Drop in the PDF you downloaded out of Ravenna and this puts ' +
+    'your lines in the empty space under the siblings, on every page, without ' +
+    'touching anything already on it. The photograph and the layout stay exactly ' +
+    'as they are.</p>' +
+
+    '<div class="drop" id="drop" onclick="ask()">' +
+    '<b>Drop the PDF here</b><br><span class="muted">or click to find it</span>' +
+    '<input type="file" id="f" accept="application/pdf,.pdf" multiple ' +
+    'style="display:none" onchange="took()"></div>' +
+
+    '<label for="lines" style="margin-top:12px;">What goes on every sheet</label>' +
+    '<textarea id="lines" rows="7" oninput="redo()">' +
+    escapeHtml_(setup.lines.join('\n')) + '</textarea>' +
+    '<p class="sub" style="margin:4px 0 0;">One line each, in the order they print. ' +
+    'Leave the space after a colon empty and you write the answer in by hand, ' +
+    'the way you do now.</p>' +
+
+    '<label style="margin-top:12px;">How big</label>' +
+    '<div class="sizes" id="sizes"></div>' +
+
+    '<div id="out" style="margin-top:12px;"></div>' +
+    '<div id="sheet"></div>' +
+    '<div id="done" style="margin-top:10px;"></div>' +
+
+    '<script>' +
+    'var SET=' + JSON.stringify(setup) + ';' +
+    'var FILES=[];var SIZE=SET.size;var CDN=true;var READY=false;' +
+    'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;")' +
+    '.replace(/</g,"&lt;").replace(/>/g,"&gt;");}' +
+    'function say(id,h){document.getElementById(id).innerHTML=h;}' +
+    'function fail(e){say("out","<div class=\'warn\'>"+esc(e&&e.message?e.message:e)+' +
+    '"</div>");}' +
+    'function lines(){return document.getElementById("lines").value.split("\\n")' +
+    '.map(function(l){return l.replace(/\\s+$/,"");})' +
+    '.filter(function(l){return l.trim()!=="";});}' +
+
+    /* The two libraries, from the internet if her network allows it and
+     * from the script itself if it does not. */
+    'function grab(list,done){if(!list.length){done();return;}var one=list.shift();' +
+    'var s=document.createElement("script");s.src=SET.lib[one];' +
+    's.onload=function(){grab(list,done);};' +
+    's.onerror=function(){CDN=false;' +
+    'google.script.run.withSuccessHandler(function(code){' +
+    'var t=document.createElement("script");t.text=code;document.head.appendChild(t);' +
+    'grab(list,done);}).withFailureHandler(function(e){' +
+    'fail(new Error("The PDF tools could not be loaded, from here or from Google. "+' +
+    '"Try again, or on another network."));}).api_basicInfoLibrary(one);};' +
+    'document.head.appendChild(s);}' +
+
+    'function worker(done){if(CDN){window.pdfjsLib.GlobalWorkerOptions.workerSrc=' +
+    'SET.lib.worker;done();return;}' +
+    'google.script.run.withSuccessHandler(function(code){' +
+    'var url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));' +
+    'window.pdfjsLib.GlobalWorkerOptions.workerSrc=url;done();})' +
+    '.withFailureHandler(fail).api_basicInfoLibrary("worker");}' +
+
+    'function ready(then){if(READY){then();return;}' +
+    'say("out","<p class=\'muted\'>Getting the PDF tools...</p>");' +
+    'grab(["pdflib","pdfjs"],function(){worker(function(){READY=true;' +
+    'say("out","");then();});});}' +
+
+    /* Where the printing on a page runs out, so the lines go under it
+     * rather than over it. */
+    'function room(bytes){return window.pdfjsLib.getDocument({data:bytes.slice(0)})' +
+    '.promise.then(function(doc){var jobs=[];' +
+    'for(var n=1;n<=doc.numPages;n++){jobs.push(doc.getPage(n));}' +
+    'return Promise.all(jobs).then(function(pages){' +
+    'return Promise.all(pages.map(function(p){' +
+    'var box=p.getViewport({scale:1});' +
+    'return p.getTextContent().then(function(t){' +
+    'var low=box.height,left=box.width;' +
+    't.items.forEach(function(it){if(!(it.str||"").trim())return;' +
+    'var y=it.transform[5],x=it.transform[4];' +
+    'if(y<box.height*0.08)return;' +
+    'if(y>box.height*0.94)return;' +
+    'if(y<low)low=y;if(x<left)left=x;});' +
+    'return {bottom:low,left:left,height:box.height,width:box.width};});}));});});}' +
+
+    'function stamp(bytes,want){var L=window.PDFLib;' +
+    'return room(bytes).then(function(where){' +
+    'return L.PDFDocument.load(bytes.slice(0)).then(function(doc){' +
+    'return doc.embedFont(L.StandardFonts.Helvetica).then(function(font){' +
+    'var pages=doc.getPages();' +
+    'pages.forEach(function(page,i){' +
+    'var seen=where[i]||{bottom:page.getHeight()*0.5,left:60};' +
+    /* A page with more on it than usual leaves less white space, so the
+     * lines are set smaller rather than written over the printing. */
+    'var foot=page.getHeight()*0.07;' +
+    'var size=SIZE;var step=size*1.5;var tall=step*(want.length-1)+size;' +
+    'var spare=(seen.bottom-24)-foot;' +
+    'if(tall>spare&&spare>0){size=Math.max(9,size*(spare/tall));' +
+    'step=size*1.5;tall=step*(want.length-1)+size;}' +
+    'var top=seen.bottom-(size<SIZE?18:36);' +
+    'var floor=foot+tall;' +
+    'if(top<floor)top=floor;' +
+    'if(top>page.getHeight()-72)top=page.getHeight()-72;' +
+    'var x=Math.max(54,Math.min(seen.left,page.getWidth()*0.2));' +
+    'want.forEach(function(line,k){page.drawText(String(line),' +
+    '{x:x,y:top-k*step,size:size,font:font,color:L.rgb(0,0,0)});});});' +
+    'return doc.save();});});});}' +
+
+    /* The first page of the first file, drawn so she can see it before
+     * she saves anything. */
+    'function look(bytes){var box=document.getElementById("sheet");box.innerHTML="";' +
+    'return window.pdfjsLib.getDocument({data:bytes.slice(0)}).promise' +
+    '.then(function(doc){return doc.getPage(1);}).then(function(page){' +
+    'var view=page.getViewport({scale:1.4});' +
+    'var c=document.createElement("canvas");c.width=view.width;c.height=view.height;' +
+    'box.appendChild(c);' +
+    'return page.render({canvasContext:c.getContext("2d"),viewport:view}).promise;});}' +
+
+    'function ask(){document.getElementById("f").click();}' +
+    'function took(){var picked=document.getElementById("f").files;' +
+    'if(!picked||!picked.length)return;FILES=[];' +
+    'var names=[];for(var i=0;i<picked.length;i++){names.push(picked[i].name);}' +
+    'say("done","");' +
+    'say("out","<p class=\'muted\'>Reading "+esc(names.join(", "))+"...</p>");' +
+    'ready(function(){var jobs=[];' +
+    'for(var i=0;i<picked.length;i++){(function(file){' +
+    'jobs.push(file.arrayBuffer().then(function(buf){' +
+    'FILES.push({name:file.name,bytes:new Uint8Array(buf)});}));})(picked[i]);}' +
+    'Promise.all(jobs).then(redo).catch(fail);});}' +
+
+    'function redo(){if(!FILES.length||!READY)return;var want=lines();' +
+    'if(!want.length){fail(new Error("Put at least one line in the box above."));return;}' +
+    'say("out","<p class=\'muted\'>Marking them up...</p>");' +
+    'var jobs=FILES.map(function(f){return stamp(f.bytes,want).then(function(out){' +
+    'f.marked=out;return out;});});' +
+    'Promise.all(jobs).then(function(all){' +
+    'say("out","<div class=\'free\'><b>"+FILES.length+" file"+' +
+    '(FILES.length===1?"":"s")+" marked up.</b> This is the first page as it will ' +
+    'print. <button onclick=\'keep()\'>Save to my Drive</button></div>");' +
+    'return look(all[0]);}).catch(fail);}' +
+
+    'function pick(n){SIZE=n;var kids=document.getElementById("sizes").children;' +
+    'for(var i=0;i<kids.length;i++){' +
+    'kids[i].className=Number(kids[i].getAttribute("data-size"))===n?"on":"";}' +
+    'redo();}' +
+
+    'function keep(){say("done","<p class=\'muted\'>Saving...</p>");' +
+    'var left=FILES.slice();var links=[];' +
+    'function next(){if(!left.length){say("done","<div class=\'free\'>"+links.join("<br>")+' +
+    '"<br><span class=\'muted\'>Print it at 100%, no scaling.</span></div>");return;}' +
+    'var f=left.shift();var s="";var b=f.marked;' +
+    'for(var i=0;i<b.length;i+=8192){' +
+    's+=String.fromCharCode.apply(null,b.subarray(i,i+8192));}' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'links.push("<a href=\'"+r.url+"\' target=\'_blank\'>Open "+esc(r.name)+"</a>");' +
+    'next();}).withFailureHandler(fail).api_basicInfoSave(f.name,btoa(s));}' +
+    'next();}' +
+
+    'function mine(){google.script.run.withSuccessHandler(function(){' +
+    'say("done","<div class=\'free\'>Saved. Those lines and that size are what ' +
+    'the box starts with from now on.</div>");}).withFailureHandler(fail)' +
+    '.api_basicInfoSaveLines(document.getElementById("lines").value,SIZE);}' +
+
+    'var row="";SET.sizes.forEach(function(s){' +
+    'row+="<button data-size=\'"+s.size+"\' class=\'"+(s.size===SIZE?"on":"")+"\' ' +
+    'onclick=\'pick("+s.size+")\'>"+s.name+"</button>";});' +
+    'row+="<button class=\'ghost\' onclick=\'mine()\'>Save these as my own</button>";' +
+    'document.getElementById("sizes").innerHTML=row;' +
+
+    'var zone=document.getElementById("drop");' +
+    '["dragenter","dragover"].forEach(function(e){zone.addEventListener(e,function(ev){' +
+    'ev.preventDefault();zone.className="drop over";});});' +
+    '["dragleave","drop"].forEach(function(e){zone.addEventListener(e,function(ev){' +
+    'ev.preventDefault();zone.className="drop";});});' +
+    'zone.addEventListener("drop",function(ev){' +
+    'if(!ev.dataTransfer||!ev.dataTransfer.files.length)return;' +
+    'document.getElementById("f").files=ev.dataTransfer.files;took();});' +
+    '<\/script>';
+  dialog_(html, 'Basic Info Sheets', 680, 720);
+}
+
+/* =========================================================
  * Menu and dialogs
  * ========================================================= */
 
@@ -8962,6 +9290,7 @@ function onOpen() {
     .addItem('Print Locker Slips...', 'showLockerSlipDialog')
     .addItem('Print the Tour Roster...', 'showRosterDialog')
     .addItem('Print Name Tags...', 'showNameTagDialog')
+    .addItem('Basic Info Sheets...', 'showBasicInfoDialog')
     .addItem('Change Who Is Working...', 'showSwapDialog')
     .addItem('Confirm a Tour Afterwards...', 'showConfirmDialog')
     .addItem('Make a Check In Sheet...', 'showCheckInDialog')
@@ -10650,7 +10979,9 @@ var LIVE_MARKERS_ = [
    * stopped before the end of App.gs. */
   { what: 'The end of App.gs, so the whole file is there',
     fn: 'endOfApp_', has: 'BUILD_' },
-  { what: 'The check in sheet', fn: 'buildCheckInDoc', has: 'setPageWidth' }
+  { what: 'The check in sheet', fn: 'buildCheckInDoc', has: 'setPageWidth' },
+  { what: 'Marking up basic info sheets', fn: 'showBasicInfoDialog',
+    has: 'api_basicInfoSave' }
 ];
 
 function liveCheck_() {
