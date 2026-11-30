@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-11-30 a';
+var BUILD_ = '2026-11-30 b';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -7913,16 +7913,19 @@ function schedulingSubject_(key) { return schedulingLetter_(key).subject; }
  * Email Sent only on a real send: a test must not make a family look
  * written to.
  */
-function sendSchedulingEmails(ids, test, drafts, key) {
+function sendSchedulingEmails(ids, test, drafts, key, typed) {
   clearReadCache_();
   const want = {};
   (ids || []).forEach(function (id) { want[String(id)] = true; });
-  const chosen = schedulingFamilies_().filter(function (f) { return want[f.id]; });
+  /* Hers off the sheet, and the ones she typed into the dialog, which
+   * are the same thing to everything below here. */
+  const chosen = schedulingFamilies_().concat(schedulingTypedAll_(typed))
+    .filter(function (f) { return want[f.id]; });
   if (!chosen.length) throw new Error('Tick at least one family.');
 
   const notReady = chosen.filter(function (f) { return !f.ready; });
   if (notReady.length) {
-    throw new Error('Fill these in on ' + SHEETS.APPLICANTS + ' first: ' +
+    throw new Error('These are not ready to write to: ' +
       notReady.map(function (f) { return f.student + ' (' + f.missing + ')'; }).join('; '));
   }
 
@@ -7963,7 +7966,11 @@ function sendSchedulingEmails(ids, test, drafts, key) {
     if (col !== -1) {
       const stamp = (drafts ? 'drafted ' : '') + dateKey_(new Date()) +
         ' (' + schedulingLetter_(key).key + ')';
-      sent.forEach(function (f) { s.getRange(f.row, col + 1).setValue(stamp); });
+      /* A family she typed in has no row, so there is nothing to mark
+       * and the dialog says as much. */
+      sent.forEach(function (f) {
+        if (f.row) s.getRange(f.row, col + 1).setValue(stamp);
+      });
     }
     clearReadCache_();
   }
@@ -7972,15 +7979,89 @@ function sendSchedulingEmails(ids, test, drafts, key) {
     sent: sent.length,
     test: !!test && !drafts,
     drafts: !!drafts,
+    typed: sent.filter(function (f) { return !f.row; }).length,
     to: sent.map(function (f) { return f.parent + ' (' + f.email + ')'; }),
     where: (test && !drafts) ? previewAddress_() : ''
   };
 }
 
+/**
+ * A family she has typed into the dialog instead of onto the sheet.
+ *
+ * It comes back in the same shape as one read off Applicants, so the
+ * letter, the preview and the send know no difference. The one
+ * difference is `row`, which is 0: there is no row to write the date
+ * against afterwards, and nothing is marked for them.
+ */
+function schedulingTyped_(fields, id) {
+  const f = fields || {};
+  const name = trim_(f.student);
+  const names = [trim_(f.parent1), trim_(f.parent2)].filter(Boolean);
+  const emails = [trim_(f.email1), trim_(f.email2)].filter(Boolean);
+  const grade = trim_(f.grade);
+  const missing = [];
+  if (!name) missing.push('no student name');
+  if (!names.length) missing.push('no parent name');
+  if (!emails.length) missing.push('no parent email');
+  if (emails.some(function (e) { return e.indexOf('@') === -1; })) {
+    missing.push('an address with no @ in it');
+  }
+  return {
+    id: String(id), row: 0, typed: true,
+    student: name, first: firstNameOf_(name),
+    parent: names.join(' and '), emails: emails, email: emails.join(', '),
+    grade: grade, gradeNum: schedulingGrade_(grade), sent: '',
+    ready: missing.length === 0, missing: missing.join(' and ')
+  };
+}
+
+/**
+ * The typed families as the dialog has them, numbered the same way it
+ * numbers them, so a tick in the list means the same family here.
+ */
+function schedulingTypedAll_(typed) {
+  return (typed || []).map(function (f, i) {
+    return schedulingTyped_(f, 'x' + (i + 1));
+  });
+}
+
+/**
+ * A family typed into the dialog, written onto the Applicants sheet.
+ *
+ * Her own answer to "do I have to put it on the sheet first": she does
+ * not, and if she wants the row anyway the dialog writes it for her, so
+ * the record and the date it was written are there as always.
+ */
+function api_schedulingAddToSheet(fields) {
+  const f = fields || {};
+  const name = trim_(f.student);
+  if (!name) throw new Error('Type the student\'s name first.');
+  const N = SHEETS.APPLICANTS;
+  const s = sheet_(N);
+  const row = blankRow_(N);
+  const put = function (header, value) {
+    const at = optionalCol_(N, header);
+    if (at !== -1 && trim_(value)) row[at] = trim_(value);
+  };
+  put('Student Name', name);
+  put('Grade', f.grade);
+  put('Parent 1 Name', f.parent1);
+  put('Parent 1 Email', f.email1);
+  put('Parent 2 Name', f.parent2);
+  put('Parent 2 Email', f.email2);
+  const at = Math.max(s.getLastRow(), 1) + 1;
+  s.getRange(at, 1, 1, Math.max(s.getLastColumn(), HEADERS[N].length)).setValues([row]);
+  clearReadCache_();
+  return { row: at, id: String(at), student: name };
+}
+
 function api_schedulingFamilies() {
   return {
+    /* The grades each letter is for come across as well as its name:
+     * the dialog ticks the families in the band she has chosen, and
+     * cannot do it without them. */
     letters: SCHEDULING_LETTERS_.map(function (l) {
-      return { key: String(l.key), label: String(l.label) };
+      return { key: String(l.key), label: String(l.label), lo: l.lo, hi: l.hi };
     }),
     families: schedulingFamilies_().map(function (f) {
       return {
@@ -7993,8 +8074,9 @@ function api_schedulingFamilies() {
   };
 }
 
-function api_schedulingPreview(id, key) {
-  const one = schedulingFamilies_().filter(function (f) { return f.id === String(id); })[0];
+function api_schedulingPreview(id, key, typed) {
+  const all = schedulingFamilies_().concat(schedulingTypedAll_(typed));
+  const one = all.filter(function (f) { return f.id === String(id); })[0];
   if (!one) throw new Error('That family is not on the sheet any more.');
   return {
     subject: String(schedulingSubject_(key)),
@@ -8002,8 +8084,8 @@ function api_schedulingPreview(id, key) {
   };
 }
 
-function api_sendScheduling(ids, test, drafts, key) {
-  return sendSchedulingEmails(ids, test, drafts, key);
+function api_sendScheduling(ids, test, drafts, key, typed) {
+  return sendSchedulingEmails(ids, test, drafts, key, typed);
 }
 
 /* ---------- students ---------- */
@@ -10300,14 +10382,41 @@ function showSchedulingDialog() {
     '.fam .done{color:#777;}' +
     'pre.letter{white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:13px;' +
     'background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px;margin:6px 0 0;}' +
+    '.two{display:flex;gap:8px;}.two>div{flex:1;}' +
+    '.byhand input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:6px;' +
+    'border:1px solid #bbb;border-radius:4px;}' +
+    '.byhand label{margin:8px 0 3px;}' +
+    '.fam a{color:#a8322a;cursor:pointer;text-decoration:underline;}' +
     '</style>' +
     '<h2>Scheduling emails</h2>' +
     '<p class="sub">One letter per family: call me and we will book the parent interview ' +
-    'and the student assessment. Everyone on the <b>Applicants</b> sheet, which is yours ' +
-    'to fill: the student, the parents, and where to write to them. They go to your Gmail ' +
-    'drafts, so you send them yourself.</p>' +
+    'and the student assessment. Everyone on the <b>Applicants</b> sheet is here already, ' +
+    'and anybody who is not can be typed in below. They go to your Gmail drafts, so you ' +
+    'send them yourself.</p>' +
     '<label for="div">Which grades you are scheduling</label>' +
     '<select id="div" onchange="divChanged()"></select>' +
+
+    '<div class="byhand">' +
+    '<label style="margin-top:0;">Type a family in</label>' +
+    '<p class="sub" style="margin:0 0 4px;">Nothing has to be on a sheet first. Type them ' +
+    'here and they join the list underneath, ticked and ready, like everybody else.</p>' +
+    '<div class="two"><div><label for="ts">Student name</label>' +
+    '<input type="text" id="ts"></div>' +
+    '<div><label for="tg">Grade</label><input type="text" id="tg" placeholder="6"></div>' +
+    '</div>' +
+    '<div class="two"><div><label for="tp1">Parent name</label>' +
+    '<input type="text" id="tp1"></div>' +
+    '<div><label for="te1">Their email</label><input type="text" id="te1"></div></div>' +
+    '<div class="two"><div><label for="tp2">Second parent, if there is one</label>' +
+    '<input type="text" id="tp2"></div>' +
+    '<div><label for="te2">Their email</label><input type="text" id="te2"></div></div>' +
+    '<label class="opt"><input type="checkbox" id="tkeep" checked><span>' +
+    '<b>Put them on the Applicants sheet as well.</b> The row is written for you, so the ' +
+    'letter is recorded against them the way everybody else\'s is. Unticked, they are in ' +
+    'this dialog only and nothing is written down anywhere.</span></label>' +
+    '<div style="margin-top:10px;"><button onclick="addFam()">Add this family</button>' +
+    '<span class="muted" id="added"></span></div></div>' +
+
     '<div id="who"><p class="muted">Loading...</p></div>' +
     '<div id="out"></div>' +
     '<script>' +
@@ -10317,6 +10426,39 @@ function showSchedulingDialog() {
     '"<div class=\'warn\'><b>"+esc(e.message)+"</b></div>";}' +
     'function load(){google.script.run.withSuccessHandler(got).withFailureHandler(fail)' +
     '.api_schedulingFamilies();}' +
+    'window.__typed=[];' +
+    'function val(id){return document.getElementById(id).value;}' +
+    /* The families she has typed in, in the shape the list draws. They
+     * are numbered the way the script numbers them, so a tick means the
+     * same family at both ends. */
+    'function typedRows(){return (window.__typed||[]).map(function(f,i){' +
+    'var names=[f.parent1,f.parent2].filter(function(x){return (x||"").trim();});' +
+    'var mails=[f.email1,f.email2].filter(function(x){return (x||"").indexOf("@")!==-1;});' +
+    'return {id:"x"+(i+1),student:(f.student||"").trim(),grade:(f.grade||"").trim(),' +
+    'gradeNum:(f.grade||"").replace(/[^0-9]/g,""),parent:names.join(" and "),' +
+    'email:mails.join(", "),sent:"",ready:!!(names.length&&mails.length),' +
+    'missing:names.length?(mails.length?"":"no parent email"):"no parent name",' +
+    'typed:true};});}' +
+    'function addFam(){var f={student:val("ts"),grade:val("tg"),parent1:val("tp1"),' +
+    'email1:val("te1"),parent2:val("tp2"),email2:val("te2")};' +
+    'if(!f.student.trim()){fail({message:"Type the student name."});return;}' +
+    'if(!f.parent1.trim()&&!f.parent2.trim()){' +
+    'fail({message:"Type at least one parent name."});return;}' +
+    'if(f.email1.indexOf("@")===-1&&f.email2.indexOf("@")===-1){' +
+    'fail({message:"Type at least one email address."});return;}' +
+    'document.getElementById("out").innerHTML="";' +
+    'if(document.getElementById("tkeep").checked){' +
+    'google.script.run.withSuccessHandler(function(r){clearFam();' +
+    'document.getElementById("added").innerHTML=" "+esc(r.student)+' +
+    '" is on the Applicants sheet, row "+r.row+".";load();})' +
+    '.withFailureHandler(fail).api_schedulingAddToSheet(f);return;}' +
+    'window.__typed.push(f);clearFam();' +
+    'document.getElementById("added").innerHTML=" Added to the list below only.";' +
+    'show(window.__fam||[]);}' +
+    'function clearFam(){["ts","tg","tp1","te1","tp2","te2"].forEach(function(id){' +
+    'document.getElementById(id).value="";});}' +
+    'function dropFam(i){window.__typed.splice(i,1);' +
+    'document.getElementById("added").innerHTML="";show(window.__fam||[]);}' +
     'function divKey(){return document.getElementById("div").value;}' +
     'function got(d){window.__bands={};' +
     'd.letters.forEach(function(l){window.__bands[l.key]=l;});' +
@@ -10328,8 +10470,10 @@ function showSchedulingDialog() {
     'if(window.__fam){show(window.__fam);}}' +
 
     'function show(list){window.__fam=list;' +
-    'if(!list.length){document.getElementById("who").innerHTML=' +
-    '"<div class=\'warn\'><b>Nobody is on Prospective Students yet.</b></div>";return;}' +
+    'var typed=typedRows();var all=list.concat(typed);' +
+    'if(!all.length){document.getElementById("who").innerHTML=' +
+    '"<div class=\'warn\'><b>Nobody on the Applicants sheet yet.</b> Type a family in ' +
+    'above and they will appear here.</div>";return;}' +
     'var ready=0,gaps=0;' +
     'var inBand=function(f){if(f.gradeNum==="")return false;' +
     'var g=Number(f.gradeNum),L=window.__bands&&window.__bands[divKey()];' +
@@ -10341,7 +10485,7 @@ function showSchedulingDialog() {
     '<button class=\'ghost\' onclick=\'unwritten()\'>Not written to yet</button>' +
     '<button class=\'ghost\' onclick=\'theseGrades()\'>Only these grades</button></div>";' +
     'h+="<div class=\'fam\' style=\'max-height:220px;overflow:auto;\'>";' +
-    'list.forEach(function(f){' +
+    'all.forEach(function(f){' +
     'if(f.ready){ready++;}else{gaps++;}' +
     'h+="<label><input type=\'checkbox\' class=\'f\' value=\'"+esc(f.id)+"\'"+' +
     '(f.ready&&!f.sent&&inBand(f)?" checked":"")+(f.ready?"":" disabled")+' +
@@ -10352,6 +10496,8 @@ function showSchedulingDialog() {
     'if(f.ready){h+="<span class=\'muted\'> to "+esc(f.parent)+", "+esc(f.email)+"</span>";}' +
     'else{h+="<span class=\'gap\'> "+esc(f.missing)+"</span>";}' +
     'if(f.sent){h+="<span class=\'done\'> written to "+esc(f.sent)+"</span>";}' +
+    'if(f.typed){h+="<span class=\'muted\'> typed in</span> ' +
+    '<a onclick=\'dropFam("+Number(f.id.slice(1)-1)+")\'>take off</a>";}' +
     'h+="</span></label>";});' +
     'h+="</div>";' +
     'if(gaps){h+="<div class=\'warn\'><b>"+gaps+" family/families cannot be written to ' +
@@ -10375,7 +10521,8 @@ function showSchedulingDialog() {
     'h+="<label style=\'margin-top:14px;\'>What one of them says</label><div id=\'peek\'>' +
     '<p class=\'muted\'>Tick a family to read their letter.</p></div>";' +
     'document.getElementById("who").innerHTML=h;' +
-    'var first=list.filter(function(f){return f.ready&&!f.sent;})[0]||' +
+    'var first=typed.filter(function(f){return f.ready;})[0]||' +
+    'list.filter(function(f){return f.ready&&!f.sent;})[0]||' +
     'list.filter(function(f){return f.ready;})[0];' +
     'if(first){peek(first.id);}}' +
 
@@ -10397,7 +10544,7 @@ function showSchedulingDialog() {
     'function peek(id){google.script.run.withSuccessHandler(function(p){' +
     'document.getElementById("peek").innerHTML="<div class=\'muted\'>Subject: "+' +
     'esc(p.subject)+"</div><pre class=\'letter\'>"+esc(p.text)+"</pre>";})' +
-    '.withFailureHandler(fail).api_schedulingPreview(id,divKey());}' +
+    '.withFailureHandler(fail).api_schedulingPreview(id,divKey(),window.__typed);}' +
 
     'function send(){var ids=[],b=document.querySelectorAll("input.f");' +
     'for(var i=0;i<b.length;i++){if(b[i].checked){ids.push(b[i].value);}}' +
@@ -10420,10 +10567,14 @@ function showSchedulingDialog() {
     'real.</span>";}' +
     'else{h+="<br>"+esc(r.to.join("; "))+"<br><span class=\'muted\'>Today\'s date is now ' +
     'against each of them in Scheduling Email Sent.</span>";}' +
+    'if(r.typed&&!r.test){h+="<br><span class=\'muted\'>"+r.typed+" of them "+' +
+    '(r.typed===1?"was":"were")+" typed in rather than on the Applicants sheet, so ' +
+    'there is no row to mark and nothing was written down for "+' +
+    '(r.typed===1?"them":"those")+".</span>";}' +
     'h+="</div>";document.getElementById("out").innerHTML=h;' +
-    'if(!r.test){load();}})' +
+    'if(!r.test){window.__typed=[];document.getElementById("added").innerHTML="";load();}})' +
     '.withFailureHandler(function(e){document.getElementById("go").disabled=false;fail(e);})' +
-    '.api_sendScheduling(ids,test,drafts,divKey());}' +
+    '.api_sendScheduling(ids,test,drafts,divKey(),window.__typed);}' +
 
     // A dialog cannot use confirm(), so the second press is the check.
     'var armed=0;' +

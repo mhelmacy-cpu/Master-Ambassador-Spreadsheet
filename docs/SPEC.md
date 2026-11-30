@@ -911,7 +911,32 @@ come through: call me and we will book the parent interview and the
 student assessment. One letter per family, so each is addressed to the
 parents by name and names the child.
 
-It reads its own sheet, **Applicants**, which she fills:
+It reads its own sheet, **Applicants**, which she fills, **or she types
+the family straight into the dialog** and fills nothing at all.
+
+### Typing a family in
+
+"Type a family in" at the top of the dialog takes a student name, a
+grade, and one or two parents with their addresses. They join the list
+underneath, ticked and ready, and from there they are treated exactly
+like a family off the sheet: the same letter, the same preview, the same
+drafts.
+
+A tick decides what is written down:
+
+- **Ticked (as it starts),** the row is written onto Applicants for her,
+  so she never types into the sheet but still has the record, and the
+  letter is stamped into Scheduling Email Sent as it is for everybody
+  else.
+- **Unticked,** they exist in that dialog only. The letter goes, nothing
+  is written anywhere, and the dialog says so afterwards rather than
+  letting her think it was recorded.
+
+A typed family that is missing a name or an address is listed with what
+is missing, the same as one off the sheet, and cannot be written to until
+it is there. An address with no @ in it counts as missing.
+
+### What the sheet holds
 
     Student Name             hers to type
     Grade                    hers to type, Pre-K and K included
@@ -940,8 +965,8 @@ this sheet, and nothing here reads the tour.
 The child's name is typed once, on this sheet, and read from there. Typed
 either way round it reads the same: "Twombly, Cy" is Cy, not Twombly.
 
-The dialog lists **every** family, including the ones it cannot write to
-yet, because a name missing from a list is a name she cannot act on. A
+The dialog lists **every** family, the typed ones among them, including
+the ones it cannot write to yet, because a name missing from a list is a name she cannot act on. A
 family with no parent name or no address is shown with the reason and
 cannot be ticked. Anyone already written to shows the date and starts
 unticked, so a second run picks up only the new families.
@@ -956,6 +981,11 @@ Only a real send stamps the date into Scheduling Email Sent, and only
 against the families it actually wrote to.
 
 ### One letter in three dresses
+
+Each letter says which grades it is for, and the dialog is told, so the
+families in the band she has picked come up ticked and "Only these
+grades" works. (It was not told until now, so nobody was ever ticked for
+her.)
 
 She picks the division at the top of the dialog, and the families whose
 Grade falls in that band are the ones ticked. Everyone else stays on the
