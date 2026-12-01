@@ -45,8 +45,8 @@ onOpen();
 const items=[];
 global.__menus.forEach(menu=>(menu.items||[]).forEach(i=>items.push(i.label)));
 ok(global.__menus[0].title==='Process and Schedule','called "'+global.__menus[0].title+'"');
-ok(items.join(' | ')==='Basic Info Sheets... | Scheduling Emails... | Make a Settings Tab',
-   'with: '+items.join(', '));
+ok(items.join(' | ')==='Paste Applicants In... | Basic Info Sheets... | '+
+   'Scheduling Emails... | Make a Settings Tab','with: '+items.join(', '));
 
 console.log('\nit reads the tabs it finds beside it, with no link to anywhere');
 ok(setting_('Applicants Spreadsheet Link','')==='',
@@ -135,6 +135,38 @@ console.log('\nand so did the calendar it sends by');
   ok(global.__triggers.length===1,'and a held send makes its trigger');
   api_cancelScheduledSend();
   ok(global.__triggers.length===0,'which it takes away again');
+}
+
+console.log('\npasting a morning of applicants in, sorted onto their own tabs');
+{
+  const before=ss.getSheetByName('Applications 5th-8th').getLastRow();
+  const paste=[
+    'Vance, Theo\t7\tPS 29\tK-6\tMia Vance\tMia\tmia@example.com',
+    'Reed, Opal\tK\tThe Little School\tPre-K\tJo Reed\tJo\tjo@example.com',
+    'Park, Juno\t3\tPS 41\tK-2\tRosa Park\tRosa\trosa@example.com'
+  ].join('\n');
+  const saw=api_pastedApplicants(paste);
+  ok(saw.rows.length===3,'three read');
+  ok(saw.rows[0].where==='Applications 5th-8th','Theo goes on '+saw.rows[0].where);
+  ok(saw.rows[1].where==='Pre-K and K','Opal, who is in K, goes on '+saw.rows[1].where);
+  ok(!saw.rows[2].where&&/no tab|1-4/.test(saw.rows[2].trouble),
+     'and Juno, in 3rd, has nowhere here: "'+saw.rows[2].trouble+'"');
+  ok(saw.ready===2&&saw.stuck===1,saw.ready+' ready, '+saw.stuck+' not');
+  const did=api_pasteApplicants(paste);
+  clearReadCache_();
+  ok(did.added===2,did.added+' written in: '+did.tabs.join('; '));
+  ok(did.skipped.length===1&&/Juno/.test(did.skipped[0]),
+     'and she is told about the other: '+did.skipped[0]);
+  const t=ss.getSheetByName('Applications 5th-8th');
+  ok(t.getLastRow()===before+1,'one new row on the 5th-8th tab');
+  const row=t.getRange(t.getLastRow(),1,1,t.getLastColumn()).getValues()[0];
+  ok(String(row[0])==='Theo Vance'&&row.indexOf('mia@example.com')!==-1,
+     'sorted into its columns: '+row.filter(Boolean).join(' / '));
+  const kt=ss.getSheetByName('Pre-K and K');
+  const krow=kt.getRange(kt.getLastRow(),1,1,kt.getLastColumn()).getValues()[0];
+  ok(String(krow[0])==='Opal Reed'&&krow.indexOf('jo@example.com')!==-1,
+     'and Opal is on the Pre-K one with her mother: '+krow.filter(Boolean).join(' / '));
+  ok(ss.getSheets().length===3,'and no tab was invented for any of it');
 }
 
 console.log('\nthe basic info sheets came along too');

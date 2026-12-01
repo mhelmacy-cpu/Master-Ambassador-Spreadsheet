@@ -170,6 +170,45 @@ const noMail=api_schedulingAddMany('Opal Reed\t5\tDee Reed','5-8');
 ok(noMail.added===0&&/no email came over/.test(noMail.skipped[0]),
    'and a row with no address is left out: '+noMail.skipped[0]);
 
+console.log('\nthe grade, not the grades they have been at their last school');
+[['Reed, Opal\tK\tThe Little School\tPre-K\tJo Reed\tJo\tjo@example.com','K'],
+ ['Ferris, Sam\tPre-K\tThe Little School\tPre-K\tDee Ferris\tDee\tdee@e.com','Pre-K'],
+ ['Walsh, Francesca\t7\t12/3/26\tPS 89\tK-6\tJanine Walsh\tJanine\tj@e.com','7']]
+  .forEach(([line,want])=>{
+    const got=parseApplicants_(line)[0];
+    ok(got.grade===want,got.student+' is applying to '+got.grade+', not "'+
+       line.split('\t')[3]+'"');
+  });
+
+console.log('\nwhatever her sheet calls the parent columns');
+[['numbered with a slash',
+  ['Student Name','Grade','Parent/Guardian 1 Name','Parent/Guardian 1 Email',
+   'Parent/Guardian 2 Name','Parent/Guardian 2 Email'],2],
+ ['short, and in pieces',
+  ['First Name','Last Name','Grade','P1 First Name','P1 Familiar Name',
+   'P1 Last Name','P1 Email','P2 First Name','P2 Last Name','P2 Email'],2],
+ ['by who they are',
+  ['Student','Grade','Mother Name','Mother Email','Father Name','Father Email'],2],
+ ['as contacts',
+  ['Applicant Name','Grade','Contact 1 Name','Contact 1 Email'],1],
+ ['as the household',
+  ['Student Name','Grade','Household Adult','Household Email'],1],
+ ['plainly',['Student Name','Grade','Parent Name','Parent Email'],1]]
+  .forEach(([how,headers,want])=>{
+    const c=applicantColumns_(headers);
+    const found=c.parents.filter(p=>p.email!==-1).length;
+    ok(found===want,how+': '+found+' parent column pair(s) found');
+    ok(c.student!==-1||c.first!==-1,'and the child is found too');
+  });
+{
+  /* A familiar name beside a parent is theirs, not a surname. */
+  const c=applicantColumns_(['Student Name','Grade','P1 First Name',
+    'P1 Familiar Name','P1 Last Name','P1 Email']);
+  const row=['Juno Park','5','Katherine','Katie','Park','katie@example.com'];
+  ok(applicantName_(row,c.parents[0])==='Katie Park',
+     'so the letter goes to '+applicantName_(row,c.parents[0]));
+}
+
 console.log('\nthe dialog has somewhere to paste it');
 global.__dialogs.length=0;
 showSchedulingDialog();

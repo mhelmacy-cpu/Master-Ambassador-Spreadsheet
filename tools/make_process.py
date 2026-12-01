@@ -22,7 +22,8 @@ OUT = 'build/Process.gs'
 # What the small script has to be able to do. Everything these call, and
 # everything those call, comes with them.
 WANTED = [
-    'showBasicInfoDialog', 'showSchedulingDialog', 'onOpen', 'setUpProcessAndSchedule',
+    'showBasicInfoDialog', 'showSchedulingDialog', 'showPasteDialog',
+    'onOpen', 'setUpProcessAndSchedule',
 ]
 
 # Lines that read differently in this build, each one checked: if the
@@ -51,6 +52,7 @@ EXTRA = r'''
  */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Process and Schedule')
+    .addItem('Paste Applicants In...', 'showPasteDialog')
     .addItem('Basic Info Sheets...', 'showBasicInfoDialog')
     .addItem('Scheduling Emails...', 'showSchedulingDialog')
     .addSeparator()

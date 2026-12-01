@@ -927,9 +927,12 @@ not guess can be named in Settings under **Applicants Tab 5-8**,
 
 **The columns are matched by what their headers say**, not by position
 and not by a list in the script, so "Applicant Name" and "Student Name"
-both work, a first name and a last name in two columns are read as one
-child, and parents are found whether they are numbered, called Mother
-and Father, or the only ones there. The dialog prints what it decided:
+both work, and a first name and a last name in two columns are read as
+one child. A parent column is one that says parent, guardian, mother,
+father, caregiver, adult, contact or household, or starts with P1 or
+P2, and never one that says student, applicant or child. Their names
+can be whole or in pieces, numbered or not, with the familiar name
+(also "preferred", "nickname", "goes by") read as the name they use. The dialog prints what it decided:
 "Read off Applications 5th-8th in Application Data 2027-28: 3 row(s),
 name from Applicant Name, grade from Grade Applying To, parents from
 Parent 1 Name + Parent 1 Email". A guess that is wrong is something she
@@ -970,6 +973,28 @@ that is not a name ("(2nd)") is left alone.
 Because the two forms are both that child, a family pasted in as
 Francesca Walsh finds the row the formatter wrote as Frankie Walsh, and
 is filled in beside her rather than added again underneath.
+
+### Paste Applicants In
+
+A menu item of its own, for a morning's applications at once: **Paste
+Applicants In...**. A block copied out of Ravenna goes in the box, and
+before anything is written she sees every row as it was read, with the
+tab it is going on:
+
+    Student          Grade  Parents                    Goes on
+    Theo Vance       7      Mia Vance / mia@...        Applications 5th-8th
+    Opal Reed        K      Jo Reed / jo@...           Pre-K and K
+    Juno Park        3      Rosa Park / rosa@...       no tab here for 1st to 4th
+
+**Each child is sorted onto the processed tab for their own grade**,
+not the one on screen: a 7th grader and a K child pasted in together
+land on different tabs. A grade that cannot be read, or a division with
+no tab on that spreadsheet, is listed with the reason and left out
+rather than written somewhere she will not look at.
+
+From there it is the same door a typed family goes through: a child the
+tab already has gets their parents filled in beside them, and a child
+it has never seen is added to the end of it.
 
 ### Pasting a batch in
 

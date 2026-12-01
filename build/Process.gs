@@ -639,8 +639,12 @@ function applicantsBook_() {
  */
 function applicantsTab_(key) {
   const mine = applicantsBook_();
+  /* Her own Applicants tab, and whether it is even there. It is not
+   * made here: a spreadsheet of hers that has never had one is not
+   * given one just by being read. */
   const home = function (trouble) {
-    return { sheet: sheet_(SHEETS.APPLICANTS), here: true, tab: SHEETS.APPLICANTS,
+    const there = ss_().getSheetByName(SHEETS.APPLICANTS);
+    return { sheet: there, here: true, missing: !there, tab: SHEETS.APPLICANTS,
       file: '', tabs: [], trouble: trouble || '' };
   };
   /* "mine" is always her own Applicants tab, whether or not the
@@ -796,7 +800,17 @@ function applicantColumns_(headers) {
     for (let i = 0; i < keys.length; i++) { if (keys[i] && test(keys[i], i)) return i; }
     return -1;
   };
-  const isParent = function (k) { return /parent|guardian|mother|father|caregiver/.test(k); };
+  /* What a parent column can be called. Sheets say it every way there
+   * is: Parent, Guardian, Mother, Father, Contact, Adult, Household,
+   * or just P1. Never the child's own columns. */
+  const isParent = function (k) {
+    if (/student|applicant|child|sibling/.test(k)) return false;
+    if (/parent|guardian|mother|father|caregiver|carer|adult|contact|household/.test(k)) {
+      return true;
+    }
+    if (/^p ?[12]\b/.test(k)) return true;
+    return /^family (e ?mail|phone|contact|name 1)/.test(k);
+  };
   const out = { student: -1, first: -1, pref: -1, last: -1, grade: -1, sent: -1,
     parents: [] };
 
@@ -809,8 +823,9 @@ function applicantColumns_(headers) {
   /* The name she goes by is read whether or not the whole name is in a
    * column of its own: with one it takes the place of the first name,
    * without one it is the first name. */
-  out.pref = at(function (k) { return /preferred|nick|goes by|known as/.test(k) &&
-    !isParent(k); });
+  out.pref = at(function (k) {
+    return /preferred|nick|goes by|known as|familiar|informal/.test(k) && !isParent(k);
+  });
   out.first = at(function (k) { return /(first|given)/.test(k) && /name/.test(k) &&
     !isParent(k); });
   out.last = at(function (k) { return /(last name|surname|family name)/.test(k) &&
@@ -842,7 +857,7 @@ function applicantColumns_(headers) {
      * first name, not parent number one, so the part is settled before
      * the parent is. */
     const role = email ? 'email' :
-      (/preferred|nick|goes by|known as/.test(k) ? 'pref' :
+      (/preferred|nick|goes by|known as|familiar|informal/.test(k) ? 'pref' :
         (/(first|given)/.test(k) ? 'first' :
           (/(last name|surname|family name)/.test(k) ? 'last' : 'name')));
     let slot = (/(\d)/.exec(k) || [])[1];
@@ -939,6 +954,10 @@ function applicantsRead_(key) {
   return cached_('applicants:' + key, function () {
     const where = applicantsTab_(key);
     const s = where.sheet;
+    if (!s) {
+      return { where: where, sheet: null, headers: [],
+        cols: applicantColumns_([]), rows: [] };
+    }
     const last = s.getLastRow();
     const wide = Math.max(s.getLastColumn(), 1);
     const all = last < 1 ? [[]] : s.getRange(1, 1, last, wide).getValues();
@@ -1397,11 +1416,25 @@ function parseApplicants_(text) {
     });
     /* Everything else on the row is hers and is passed over: the
      * school, the grades they have been there, whatever she keeps
-     * beside them. A grade is a grade on its own, so "K-5" is not one. */
-    let grade = '';
-    cells.slice(1).forEach(function (c) {
-      if (!grade && looksLikeGrade_(c)) grade = c;
+     * beside them. A grade is a grade on its own, so "K-5" is not one,
+     * and the cell that sits immediately in front of the first parent
+     * is the grades they have been at their last school, not the grade
+     * they are applying to, even when it reads like one. */
+    let firstParent = cells.length;
+    cells.forEach(function (c, i) {
+      if (firstParent < cells.length) return;
+      if (isEmail(c)) firstParent = Math.max(1, i - 2);
     });
+    let grade = '';
+    cells.forEach(function (c, i) {
+      if (grade || i === 0 || i >= firstParent - 1) return;
+      if (looksLikeGrade_(c)) grade = c;
+    });
+    if (!grade) {
+      cells.slice(1).forEach(function (c) {
+        if (!grade && looksLikeGrade_(c)) grade = c;
+      });
+    }
     /* A line with no address on it is only an applicant if it still
      * reads like a row about a child: a name, and something else
      * beside it. A sentence pasted in by mistake is neither. */
@@ -2216,6 +2249,178 @@ function sendScheduledLetters() {
   sendSchedulingEmails(job.ids, false, false, job.key, job.typed || []);
 }
 
+/** Which letter, and so which processed tab, a grade belongs to. */
+function divisionForGrade_(grade) {
+  const n = schedulingGrade_(grade);
+  if (n === null) return '';
+  let found = '';
+  SCHEDULING_LETTERS_.forEach(function (l) {
+    if (!found && n >= l.lo && n <= l.hi) found = l.key;
+  });
+  return found;
+}
+
+/**
+ * A pasted block, read and sorted, with nothing written down yet.
+ *
+ * Every row comes back with the tab it would go on, or the reason it
+ * cannot: a grade that is not a grade, or nothing to write to.
+ */
+function pastedApplicants_(text) {
+  const rows = parseApplicants_(text);
+  const tabs = {};
+  return rows.map(function (one) {
+    const key = divisionForGrade_(one.grade);
+    const out = {
+      student: one.student, grade: one.grade,
+      parent1: one.parent1, email1: one.email1,
+      parent2: one.parent2, email2: one.email2,
+      key: key, where: '', trouble: ''
+    };
+    if (!key) {
+      out.trouble = one.grade ? 'grade "' + one.grade + '" is not one I know' :
+        'no grade came over, so I cannot tell which tab';
+      return out;
+    }
+    if (tabs[key] === undefined) {
+      try {
+        const where = applicantsTab_(key);
+        /* No tab for that division, and no Applicants tab of her own to
+         * fall back on, means there is nowhere to put them: better said
+         * out loud than written somewhere she will not look. */
+        const nowhere = where.missing || where.trouble;
+        tabs[key] = nowhere ? '' : where.tab;
+        if (nowhere) {
+          tabs[key + ':why'] = where.trouble ||
+            'no tab here for ' + schedulingLetter_(key).label;
+        }
+      } catch (err) {
+        tabs[key] = '';
+        tabs[key + ':why'] = err.message;
+      }
+    }
+    out.where = tabs[key];
+    if (!out.where) out.trouble = tabs[key + ':why'] || 'no tab for ' + key;
+    return out;
+  });
+}
+
+function api_pastedApplicants(text) {
+  const rows = pastedApplicants_(text);
+  const tabs = {};
+  rows.forEach(function (r) {
+    if (!r.where) return;
+    tabs[r.where] = (tabs[r.where] || 0) + 1;
+  });
+  return {
+    rows: rows,
+    tabs: Object.keys(tabs).map(function (t) { return { tab: t, rows: tabs[t] }; }),
+    ready: rows.filter(function (r) { return r.where; }).length,
+    stuck: rows.filter(function (r) { return !r.where; }).length
+  };
+}
+
+/**
+ * Write them in.
+ *
+ * Each one goes through the same door a family typed into the dialog
+ * goes through, so a child already on that tab has their parents filled
+ * in beside them rather than being added twice, and a child the tab has
+ * never seen is added to the end of it.
+ */
+function api_pasteApplicants(text) {
+  const rows = pastedApplicants_(text);
+  if (!rows.length) throw new Error('Nothing in that paste looked like an applicant.');
+  const done = [];
+  const left = [];
+  rows.forEach(function (one) {
+    if (!one.where) {
+      left.push(one.student + ' (' + one.trouble + ')');
+      return;
+    }
+    const made = api_schedulingAddToSheet(one, one.key);
+    done.push({ student: one.student, where: made.where,
+      added: !made.onFormatter ? false : true, row: made.row });
+  });
+  clearReadCache_();
+  const tabs = {};
+  done.forEach(function (d) { tabs[d.where] = (tabs[d.where] || 0) + 1; });
+  return {
+    added: done.length,
+    tabs: Object.keys(tabs).map(function (t) { return t + ': ' + tabs[t]; }),
+    skipped: left
+  };
+}
+
+/** The box she pastes a morning's applications into. */
+function showPasteDialog() {
+  const html =
+    '<style>' + DIALOG_CSS_ +
+    'textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px;' +
+    'border:1px solid #bbb;border-radius:4px;}' +
+    'table.saw td{font-size:12px;}' +
+    'td.bad{color:#8a5a12;}' +
+    '</style>' +
+    '<h2>Paste applicants in</h2>' +
+    '<p class="sub">Copy as many rows as you like out of Ravenna and drop them in. ' +
+    'Each child is sorted onto the processed tab for their grade, with their parents ' +
+    'in the parent columns and the names they go by used. Nothing is written until ' +
+    'you press the button, and you see the whole lot first.</p>' +
+    '<label for="paste">What you copied</label>' +
+    '<textarea id="paste" rows="8" oninput="look()"></textarea>' +
+    '<p class="sub" style="margin:4px 0 0;">Copy the header row too if you have it and ' +
+    'it will go by that. Otherwise it reads them the way you copy them: the child first, ' +
+    'then each parent as their name, the name they go by, and their email. Anything ' +
+    'else on the row is left alone.</p>' +
+    '<div id="out"></div>' +
+    '<div style="margin-top:12px;">' +
+    '<button id="go" onclick="put()" disabled>Add them</button></div>' +
+    '<div id="done"></div>' +
+    '<script>' +
+    'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;")' +
+    '.replace(/</g,"&lt;").replace(/>/g,"&gt;");}' +
+    'function fail(e){document.getElementById("out").innerHTML=' +
+    '"<div class=\'warn\'><b>"+esc(e&&e.message?e.message:e)+"</b></div>";}' +
+    'function look(){var t=document.getElementById("paste").value;' +
+    'if(!t.trim()){document.getElementById("out").innerHTML="";' +
+    'document.getElementById("go").disabled=true;return;}' +
+    'google.script.run.withSuccessHandler(show).withFailureHandler(fail)' +
+    '.api_pastedApplicants(t);}' +
+    'function show(p){var r=p.rows||[];' +
+    'document.getElementById("go").disabled=!p.ready;' +
+    'document.getElementById("done").innerHTML="";' +
+    'if(!r.length){document.getElementById("out").innerHTML=' +
+    '"<p class=\'muted\'>Nothing in that looks like an applicant yet.</p>";return;}' +
+    'var h="<div class=\'free\'><b>"+p.ready+" of "+r.length+" ready to go in</b>";' +
+    'if((p.tabs||[]).length){h+=": "+p.tabs.map(function(t){' +
+    'return t.rows+" onto "+esc(t.tab);}).join(", ");}' +
+    'h+=".</div>";' +
+    'h+="<div class=\'out\'><table class=\'saw\'><tr><th>Student</th><th>Grade</th>' +
+    '<th>Parents</th><th>Goes on</th></tr>";' +
+    'r.forEach(function(x){' +
+    'h+="<tr><td>"+esc(x.student)+"</td><td>"+esc(x.grade)+"</td><td>"+' +
+    'esc([x.parent1,x.parent2].filter(Boolean).join(" and ")||"nobody")+' +
+    '"<br><span class=\'muted\'>"+esc([x.email1,x.email2].filter(Boolean).join(", ")||' +
+    '"no email")+"</span></td>"+(x.where?"<td>"+esc(x.where)+"</td>":' +
+    '"<td class=\'bad\'>"+esc(x.trouble)+"</td>")+"</tr>";});' +
+    'h+="</table></div>";' +
+    'document.getElementById("out").innerHTML=h;}' +
+    'function put(){document.getElementById("go").disabled=true;' +
+    'document.getElementById("done").innerHTML="<p class=\'muted\'>Writing them in...</p>";' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'var h="<div class=\'free\'><b>"+r.added+" written in</b>"+' +
+    '((r.tabs||[]).length?" ("+esc(r.tabs.join("; "))+")":"")+".";' +
+    'if((r.skipped||[]).length){h+="<br><span class=\'muted\'>Left out: "+' +
+    'esc(r.skipped.join("; "))+"</span>";}' +
+    'h+="</div>";document.getElementById("done").innerHTML=h;' +
+    'document.getElementById("paste").value="";' +
+    'document.getElementById("out").innerHTML="";})' +
+    '.withFailureHandler(function(e){document.getElementById("go").disabled=false;' +
+    'fail(e);}).api_pasteApplicants(document.getElementById("paste").value);}' +
+    '<\/script>';
+  dialog_(html, 'Paste Applicants', 720, 720);
+}
+
 function showSchedulingDialog() {
   const html =
     '<style>' + DIALOG_CSS_ +
@@ -2617,6 +2822,7 @@ function showSchedulingDialog() {
  */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Process and Schedule')
+    .addItem('Paste Applicants In...', 'showPasteDialog')
     .addItem('Basic Info Sheets...', 'showBasicInfoDialog')
     .addItem('Scheduling Emails...', 'showSchedulingDialog')
     .addSeparator()
