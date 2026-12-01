@@ -120,6 +120,23 @@ ok(setting_('Sender Display Name','')==='LREI Admissions',
 ok(global.__alerts.length===1&&/Settings tab has been added/.test(global.__alerts[0]),
    'she is told what happened: "'+global.__alerts[0]+'"');
 
+console.log('\nand so did the calendar it sends by');
+{
+  const d=new Date(2026,11,1,9,0,0,0);
+  global.__events=[
+    {title:'Admissions committee',start:new Date(2026,11,1,9,30),
+     end:new Date(2026,11,1,10,15)},
+    {title:'Parent call',start:new Date(2026,11,1,10,15),end:new Date(2026,11,1,11,0)}];
+  const when=sendSuggestions_(d);
+  ok(when.length>0,'it suggests '+when.length+' time(s) here too');
+  ok(/after/.test(when[0].why),'the first is "'+when[0].why+'"');
+  global.__triggers.length=0;
+  api_scheduleScheduling(['2'],'5-8',[],isoLocal_(new Date(2026,11,3,13,15)));
+  ok(global.__triggers.length===1,'and a held send makes its trigger');
+  api_cancelScheduledSend();
+  ok(global.__triggers.length===0,'which it takes away again');
+}
+
 console.log('\nthe basic info sheets came along too');
 global.__dialogs.length=0;
 showBasicInfoDialog();

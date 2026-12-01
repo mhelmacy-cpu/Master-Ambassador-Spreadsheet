@@ -85,6 +85,21 @@ function setUpProcessAndSchedule() {
 '''
 
 
+def strip_trailing_comment(line):
+    """A // comment at the end of a line, taken off so the line can be
+    read for how it ends. A // inside a string (a URL) is left alone."""
+    out = line
+    at = 0
+    while True:
+        at = out.find('//', at)
+        if at == -1:
+            return out
+        before = out[:at]
+        if before.count("'") % 2 == 0 and before.count('"') % 2 == 0:
+            return before
+        at += 2
+
+
 def chunks(text):
     """Top level pieces of a .gs file, each with the comment above it."""
     lines = text.split('\n')
@@ -128,7 +143,7 @@ def chunks(text):
         # are indented and only the closing line sits at column 0. The
         # dialogs are full of braces inside strings, so counting them
         # would be worse than useless.
-        body = line.rstrip()
+        body = strip_trailing_comment(line).rstrip()
         if body.endswith('{'):
             j = i + 1
             while j < len(lines) and lines[j].rstrip() not in ('}', '};'):

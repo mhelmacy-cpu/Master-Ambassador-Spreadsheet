@@ -10,6 +10,8 @@
  * those two and build this again.
  */
 
+var SCHEDULE_DAYS_ = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
 var SHEETS = {
   AMBASSADORS: 'Ambassadors',
   PROSPECTIVE: 'Prospective Students',
@@ -116,6 +118,17 @@ var DEFAULT_SETTINGS = [
   ['Applicants Tab 5-8', ''],
   ['Applicants Tab 1-4', ''],
   ['Applicants Tab K/Pre-K', ''],
+  /* The hours the letter says she can be reached on, which are the
+   * hours a send is worth timing for, and the shortest gap in her
+   * calendar worth sending into, in minutes. */
+  ['Calling Hours Start', '9:30 AM'],
+  ['Calling Hours End', '4:30 PM'],
+  ['Shortest Free Run', '45'],
+  /* Besides her own: the calendars a meeting makes her unreachable on,
+   * and the words that make an event on anybody else's calendar count
+   * as well. */
+  ['Other Calendars', 'MS Interviews'],
+  ['Also Busy If Title Says', 'with Maren'],
   ['Lobby Greeters Needed', '3'],
   ['Table Greeters Needed', '2'],
   /* The greeting job downstairs is not staffed from the roster any more:
@@ -259,6 +272,23 @@ function escapeHtml_(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** "8:30" / "1:25 PM" / a Date -> minutes past midnight. */
+function toMinutes_(value) {
+  if (value instanceof Date) return value.getHours() * 60 + value.getMinutes();
+  const s = trim_(value);
+  if (!s) return null;
+  const m = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(s);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  const ampm = (m[3] || '').toLowerCase();
+  if (ampm === 'pm' && h < 12) h += 12;
+  if (ampm === 'am' && h === 12) h = 0;
+  // A bare hour under 8 in the bell schedule means the afternoon.
+  if (!ampm && h < 8) h += 12;
+  return h * 60 + min;
+}
+
 function timeLabel_(mins) {
   let h = Math.floor(mins / 60);
   const m = mins % 60;
@@ -272,6 +302,8 @@ function dateKey_(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
     String(d.getDate()).padStart(2, '0');
 }
+
+var WEEKDAYS_ = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
  * A setting, as text.
@@ -1797,6 +1829,393 @@ var DIALOG_CSS_ =
   'textarea{font-family:inherit;}' +
   '.muted{color:#777;}';
 
+/* A gap worth sending into has to be this long, in minutes, and inside
+ * the hours the letter says she can be reached on. */
+var SEND_LOOK_DAYS_ = 5;
+
+var SEND_GRACE_ = 10;        // minutes after a meeting before she is free
+
+var SEND_BACK_TO_BACK_ = 15; // a gap shorter than this is still the same block
+
+/** Her own calendar, or nothing at all where there is none to read. */
+function myCalendar_() {
+  try {
+    return CalendarApp.getDefaultCalendar();
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * The calendars a busy hour can come from.
+ *
+ * Her own, the ones named in Settings (the MS interviews calendar), and
+ * every other calendar she can see, which is read for one thing only:
+ * anything with her name in the title, because a "Parent interview with
+ * Maren" on somebody else's calendar is still an hour she cannot answer
+ * the telephone in.
+ */
+function sendCalendars_() {
+  const out = [];
+  const seen = {};
+  const add = function (cal, all) {
+    if (!cal) return;
+    let name = '';
+    try { name = cal.getName(); } catch (err) { return; }
+    if (seen[norm_(name)]) {
+      if (all) seen[norm_(name)].all = true;
+      return;
+    }
+    seen[norm_(name)] = { cal: cal, name: name, all: all };
+    out.push(seen[norm_(name)]);
+  };
+  add(myCalendar_(), true);
+  const wanted = String(setting_('Other Calendars', 'MS Interviews'))
+    .split(/\s*[,;|]\s*/).map(trim_).filter(Boolean);
+  let every = [];
+  try {
+    every = (CalendarApp.getAllCalendars && CalendarApp.getAllCalendars()) || [];
+  } catch (err) { every = []; }
+  every.forEach(function (cal) {
+    let name = '';
+    try { name = cal.getName(); } catch (err) { return; }
+    const named = wanted.some(function (w) {
+      return norm_(w) === norm_(name) || norm_(name).indexOf(norm_(w)) !== -1;
+    });
+    add(cal, named);
+  });
+  return out;
+}
+
+/** The titles that are busy wherever they turn up: "with Maren". */
+function busyTitleRe_() {
+  const words = String(setting_('Also Busy If Title Says', 'with Maren'))
+    .split(/\s*[,;|]\s*/).map(trim_).filter(Boolean);
+  if (!words.length) return null;
+  const safe = words.map(function (w) {
+    return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  });
+  return new RegExp(safe.join('|'), 'i');
+}
+
+/**
+ * What she is busy with between two times.
+ *
+ * All-day things are not busy: a birthday or a holiday banner does not
+ * stop her answering the telephone. Nor is anything she has turned
+ * down. A calendar that is not one of hers counts only where the title
+ * names her.
+ */
+function calendarBusy_(from, to) {
+  const out = [];
+  const titleRe = busyTitleRe_();
+  sendCalendars_().forEach(function (mine) {
+    let events = [];
+    try {
+      events = mine.cal.getEvents(from, to) || [];
+    } catch (err) {
+      return;
+    }
+    events.forEach(function (e) {
+      try {
+        if (e.isAllDayEvent()) return;
+        const no = CalendarApp.GuestStatus ? CalendarApp.GuestStatus.NO : 'NO';
+        if (e.getMyStatus && e.getMyStatus() === no) return;
+        const title = e.getTitle();
+        if (!mine.all && !(titleRe && titleRe.test(title))) return;
+        out.push({ start: e.getStartTime(), end: e.getEndTime(), title: title,
+          where: mine.name });
+      } catch (err) { /* an event that will not answer is not worth stopping for */ }
+    });
+  });
+  out.sort(function (a, b) { return a.start - b.start; });
+  /* The same meeting on two of her calendars is one meeting. */
+  const once = [];
+  out.forEach(function (b) {
+    const last = once[once.length - 1];
+    if (last && +last.start === +b.start && +last.end === +b.end &&
+      norm_(last.title) === norm_(b.title)) {
+      return;
+    }
+    once.push(b);
+  });
+  return once;
+}
+
+/** The minute of the day a Date sits at. */
+function minutesOfDay_(d) { return d.getHours() * 60 + d.getMinutes(); }
+
+/** That day at that minute. */
+function atMinute_(day, mins) {
+  const out = new Date(day.getTime());
+  out.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+  return out;
+}
+
+/**
+ * The runs of free time in her calling hours over the next few days,
+ * each one knowing what it comes after.
+ */
+function freeRuns_(from) {
+  const startMin = toMinutes_(setting_('Calling Hours Start', '9:30 AM'));
+  const endMin = toMinutes_(setting_('Calling Hours End', '4:30 PM'));
+  const least = Number(setting_('Shortest Free Run', '45')) || 45;
+  if (startMin == null || endMin == null || endMin <= startMin) return [];
+  const out = [];
+  for (let d = 0; d < SEND_LOOK_DAYS_; d++) {
+    const day = new Date(from.getTime());
+    day.setDate(day.getDate() + d);
+    const name = WEEKDAYS_[day.getDay()];
+    if (SCHEDULE_DAYS_.indexOf(name) === -1) continue;   // not a working day
+    const open = atMinute_(day, startMin);
+    const shut = atMinute_(day, endMin);
+    if (shut <= from) continue;
+    const busy = calendarBusy_(open, shut);
+    /* Meetings that touch, or nearly touch, are one block: that is what
+     * "three back to back" means, and what she wants to be the far side
+     * of. */
+    const blocks = [];
+    busy.forEach(function (b) {
+      const last = blocks[blocks.length - 1];
+      if (last && b.start - last.end <= SEND_BACK_TO_BACK_ * 60000) {
+        if (b.end > last.end) last.end = b.end;
+        last.count++;
+        last.titles.push(b.title);
+        return;
+      }
+      blocks.push({ start: b.start, end: b.end, count: 1, titles: [b.title] });
+    });
+    let at = open > from ? open : new Date(from.getTime());
+    blocks.forEach(function (block, i) {
+      if (block.start > at) {
+        out.push({ day: day, start: new Date(at.getTime()), end: new Date(block.start),
+          after: i === 0 ? null : blocks[i - 1], before: block });
+      }
+      if (block.end > at) at = new Date(block.end.getTime());
+    });
+    if (shut > at) {
+      out.push({ day: day, start: new Date(at.getTime()), end: shut,
+        after: blocks.length ? blocks[blocks.length - 1] : null, before: null });
+    }
+  }
+  return out.filter(function (run) {
+    const begins = run.after ? new Date(run.start.getTime() + SEND_GRACE_ * 60000) :
+      run.start;
+    run.at = roundUp5_(begins);
+    run.minutes = Math.round((run.end - run.at) / 60000);
+    return run.minutes >= least;
+  });
+}
+
+/** The next five minute mark, because 1:15 reads better than 1:13. */
+function roundUp5_(d) {
+  const out = new Date(d.getTime());
+  out.setSeconds(0, 0);
+  const over = out.getMinutes() % 5;
+  if (over) out.setMinutes(out.getMinutes() + (5 - over));
+  return out;
+}
+
+/** "Thursday 1:15 PM", and "today" and "tomorrow" where they are. */
+function whenWords_(when, now) {
+  const day = new Date(when.getTime());
+  day.setHours(0, 0, 0, 0);
+  const today = new Date(now.getTime());
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((day - today) / 86400000);
+  const label = days === 0 ? 'today' : (days === 1 ? 'tomorrow' :
+    WEEKDAYS_[when.getDay()]);
+  return label + ' at ' + timeLabel_(minutesOfDay_(when));
+}
+
+/**
+ * A few times worth sending at, best first, each with its reason.
+ *
+ * What makes a time good: a long clear run, and being on the far side
+ * of a morning she has spent in meetings. What makes it bad: being
+ * minutes away from the next thing in her diary.
+ */
+function sendSuggestions_(now) {
+  const when = now || new Date();
+  const runs = freeRuns_(new Date(when.getTime() + 5 * 60000));
+  const scored = runs.map(function (run) {
+    /* An hour clear is enough to take a telephone call, so more than
+     * two counts for little; coming out of a morning of meetings
+     * counts for a great deal, because that is when she can answer. */
+    let score = Math.min(run.minutes, 120);
+    const after = run.after;
+    const heavy = after && (after.count >= 2 ||
+      (after.end - after.start) >= 90 * 60000);
+    if (heavy) score += 120;
+    else if (after) score += 20;
+    const hours = (run.at - when) / 3600000;
+    score -= Math.min(hours, 96) * 1.5;        // sooner is better
+    if (run.minutes >= 120) score += 10;
+    let why;
+    if (heavy) {
+      why = 'straight after ' + (after.count > 1 ?
+        countWord_(after.count) + ' back to back meetings' : 'a long meeting') +
+        ', with ' + runWords_(run.minutes) + ' clear after it';
+    } else if (after) {
+      why = 'after ' + plainTitle_(after.titles[after.titles.length - 1]) +
+        ', with ' + runWords_(run.minutes) + ' clear';
+    } else {
+      why = runWords_(run.minutes) + ' clear to start the day';
+    }
+    if (run.before) {
+      why += ', and nothing until ' + timeLabel_(minutesOfDay_(run.before.start));
+    } else {
+      why += ', and nothing else booked';
+    }
+    return { at: run.at, minutes: run.minutes, score: score, why: why,
+      words: whenWords_(run.at, when) };
+  });
+  scored.sort(function (a, b) { return b.score - a.score; });
+  /* One a day at most, so three suggestions are three real choices
+   * rather than three slices of the same quiet afternoon. */
+  const seen = {};
+  const best = [];
+  scored.forEach(function (s) {
+    const key = dateKey_(s.at);
+    if (seen[key] || best.length >= 3) return;
+    seen[key] = true;
+    best.push(s);
+  });
+  best.sort(function (a, b) { return a.at - b.at; });
+  return best;
+}
+
+function countWord_(n) {
+  const words = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
+  return words[n] || String(n);
+}
+
+function runWords_(mins) {
+  if (mins >= 120) {
+    const hours = Math.floor(mins / 60);
+    return hours + ' hours';
+  }
+  if (mins >= 90) return 'an hour and a half';
+  if (mins >= 60) return 'an hour';
+  return mins + ' minutes';
+}
+
+/** A meeting's name, short enough to sit in a sentence. */
+function plainTitle_(title) {
+  const t = trim_(title).replace(/\s+/g, ' ');
+  if (!t) return 'your last meeting';
+  return t.length > 38 ? t.slice(0, 36) + '...' : t;
+}
+
+/** What the dialog shows: the suggestions, and anything already waiting. */
+function api_sendTimes() {
+  const now = new Date();
+  const read = sendCalendars_();
+  const whole = read.filter(function (c) { return c.all; })
+    .map(function (c) { return c.name; });
+  return {
+    calendar: whole.join(' and '),
+    others: read.length - whole.length,
+    titles: setting_('Also Busy If Title Says', 'with Maren'),
+    hours: setting_('Calling Hours Start', '9:30 AM') + ' to ' +
+      setting_('Calling Hours End', '4:30 PM'),
+    times: sendSuggestions_(now).map(function (s) {
+      return { iso: isoLocal_(s.at), words: s.words, why: s.why,
+        minutes: s.minutes };
+    }),
+    waiting: pendingSend_()
+  };
+}
+
+/** A date as the browser writes one in a datetime box, in her own time. */
+function isoLocal_(d) {
+  const two = function (n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) +
+    'T' + two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
+function fromIsoLocal_(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(trim_(text));
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+    Number(m[4]), Number(m[5]), 0, 0);
+}
+
+var SCHEDULED_SEND_KEY_ = 'scheduledSchedulingSend';
+
+function sendStore_() { return PropertiesService.getDocumentProperties(); }
+
+/** The send that is waiting to go, if there is one. */
+function pendingSend_() {
+  const raw = sendStore_().getProperty(SCHEDULED_SEND_KEY_);
+  if (!raw) return null;
+  let job = null;
+  try { job = JSON.parse(raw); } catch (err) { return null; }
+  if (!job || !job.at) return null;
+  const at = fromIsoLocal_(job.at);
+  return { at: job.at, words: at ? whenWords_(at, new Date()) : job.at,
+    families: (job.ids || []).length, letter: job.key || '' };
+}
+
+/** Every trigger this feature has made, so none is ever left behind. */
+function dropSendTriggers_() {
+  let gone = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sendScheduledLetters') {
+      ScriptApp.deleteTrigger(t);
+      gone++;
+    }
+  });
+  return gone;
+}
+
+/**
+ * Hold these letters until the time she picked.
+ *
+ * The families are kept as they are now, the ones she typed in
+ * included, so the send is the send she looked at rather than whatever
+ * the sheet says by then.
+ */
+function api_scheduleScheduling(ids, key, typed, whenText) {
+  const at = fromIsoLocal_(whenText);
+  if (!at) throw new Error('That is not a time I can read.');
+  if (at - new Date() < 60000) {
+    throw new Error('That time has gone by. Pick a later one, or send them now.');
+  }
+  const chosen = (ids || []).map(String);
+  if (!chosen.length) throw new Error('Tick at least one family.');
+  dropSendTriggers_();
+  sendStore_().setProperty(SCHEDULED_SEND_KEY_, JSON.stringify({
+    at: isoLocal_(at), ids: chosen, key: String(key || ''), typed: typed || []
+  }));
+  ScriptApp.newTrigger('sendScheduledLetters').timeBased().at(at).create();
+  return { waiting: pendingSend_() };
+}
+
+/** Call it off, and leave nothing behind. */
+function api_cancelScheduledSend() {
+  sendStore_().deleteProperty(SCHEDULED_SEND_KEY_);
+  dropSendTriggers_();
+  return { waiting: null };
+}
+
+/**
+ * The send itself, when the time comes.
+ *
+ * It clears up after itself first: whatever happens to the letters, the
+ * waiting send and its trigger are gone, so nothing can go out twice.
+ */
+function sendScheduledLetters() {
+  const raw = sendStore_().getProperty(SCHEDULED_SEND_KEY_);
+  sendStore_().deleteProperty(SCHEDULED_SEND_KEY_);
+  dropSendTriggers_();
+  if (!raw) return;
+  let job = null;
+  try { job = JSON.parse(raw); } catch (err) { return; }
+  if (!job || !(job.ids || []).length) return;
+  sendSchedulingEmails(job.ids, false, false, job.key, job.typed || []);
+}
+
 function showSchedulingDialog() {
   const html =
     '<style>' + DIALOG_CSS_ +
@@ -2005,7 +2424,7 @@ function showSchedulingDialog() {
     'h+="<label><input type=\'checkbox\' class=\'f\' value=\'"+esc(f.id)+"\'"+' +
     '(f.ready&&!f.sent&&inBand(f)?" checked":"")+(f.ready?"":" disabled")+' +
     '" data-sent=\'"+esc(f.sent)+"\' data-band=\'"+(inBand(f)?"1":"0")+"\' ' +
-    'onchange=\'peek(this.value)\'>";' +
+    'onchange=\'peek(this.value);capped();\'>";' +
     'h+="<span><b>"+esc(f.student)+"</b>";' +
     'if(f.grade){h+="<span class=\'muted\'> ("+esc(f.grade)+")</span>";}' +
     'if(f.ready){h+="<span class=\'muted\'> to "+esc(f.parent)+", "+esc(f.email)+"</span>";}' +
@@ -2029,10 +2448,20 @@ function showSchedulingDialog() {
     'onchange=\'howChanged()\'><span><b>Send them from here.</b> They go straight to the ' +
     'parents.</span></label>";' +
     'h+="<label class=\'opt\' id=\'testWrap\' style=\'display:none;\'>' +
-    '<input type=\'checkbox\' id=\'test\' checked><span>' +
+    '<input type=\'checkbox\' id=\'test\' checked onchange=\'goText()\'><span>' +
     '<b>Test first.</b> Every letter comes to you instead, each one marked as a test and ' +
     'naming the family it would really go to. Nothing reaches a parent, and nobody is ' +
     'marked as written to.</span></label>";' +
+    'h+="<div id=\'whenWrap\' style=\'display:none;\'><label>When it goes out</label>' +
+    '<div id=\'when\'><span class=\'muted\'>Reading your calendar...</span></div></div>";' +
+    /* Every letter is a telephone call to answer, so she can take the
+     * batch in handfuls rather than all at once. */
+    'h+="<label class=\'opt\'><input type=\'number\' id=\'cap\' min=\'1\' ' +
+    'style=\'width:64px;height:auto;font:inherit;padding:4px;border:1px solid #bbb;' +
+    'border-radius:4px;\' oninput=\'capped()\'><span><b>How many go this time.</b> ' +
+    'Leave it empty and every family ticked above hears from you. Put 5 in it and the ' +
+    'first five do, and the rest are still here waiting when you come back.' +
+    '<span id=\'capsaid\' class=\'muted\'></span></span></label>";' +
     'h+="<div style=\'margin-top:12px;\'><button id=\'go\' onclick=\'send()\'>' +
     'Put them in my Drafts</button></div>";' +
     'h+="<label style=\'margin-top:14px;\'>What one of them says</label><div id=\'peek\'>' +
@@ -2041,34 +2470,106 @@ function showSchedulingDialog() {
     'var first=typed.filter(function(f){return f.ready;})[0]||' +
     'list.filter(function(f){return f.ready&&!f.sent;})[0]||' +
     'list.filter(function(f){return f.ready;})[0];' +
-    'if(first){peek(first.id);}}' +
+    'if(first){peek(first.id);}capped();}' +
 
     'function howNow(){var r=document.querySelectorAll("input[name=how]");' +
     'for(var i=0;i<r.length;i++){if(r[i].checked){return r[i].value;}}return "draft";}' +
     'function howChanged(){var d=howNow()==="draft";armed=0;' +
     'document.getElementById("testWrap").style.display=d?"none":"flex";' +
-    'document.getElementById("go").innerHTML=d?"Put them in my Drafts":"Send them";' +
-    'document.getElementById("out").innerHTML="";}' +
+    'document.getElementById("whenWrap").style.display=d?"none":"block";' +
+    'document.getElementById("out").innerHTML="";' +
+    'if(!d&&!window.__times){times();}goText();}' +
+
+    /* When to send, out of her own calendar: a letter that asks a
+     * parent to telephone her wants to land when she can answer. */
+    'function times(){google.script.run.withSuccessHandler(drawTimes)' +
+    '.withFailureHandler(function(e){document.getElementById("when").innerHTML=' +
+    '"<span class=\'muted\'>Your calendar could not be read, so it can only go now. ' +
+    '("+esc(e.message)+")</span>";}).api_sendTimes();}' +
+    'function drawTimes(d){window.__times=d;' +
+    'var h="";' +
+    'if(d.waiting){h+="<div class=\'warn\'><b>"+d.waiting.families+" letter(s) are ' +
+    'already waiting to go "+esc(d.waiting.words)+".</b> <button class=\'ghost\' ' +
+    'onclick=\'callOff()\'>Call it off</button></div>";}' +
+    'h+="<label class=\'opt\'><input type=\'radio\' name=\'whenGo\' value=\'now\' ' +
+    'checked onchange=\'goText()\'><span><b>Now.</b> They go as soon as you press the ' +
+    'button.</span></label>";' +
+    '(d.times||[]).forEach(function(t){' +
+    'h+="<label class=\'opt\'><input type=\'radio\' name=\'whenGo\' value=\'"+' +
+    'esc(t.iso)+"\' onchange=\'goText()\'><span><b>"+esc(t.words)+"</b> "+esc(t.why)+' +
+    '"</span></label>";});' +
+    'if(!(d.times||[]).length){h+="<p class=\'muted\'>No clear run of time came back ' +
+    'from "+esc(d.calendar||"your calendar")+" between "+esc(d.hours)+" over the next ' +
+    'few days.</p>";}' +
+    'h+="<label class=\'opt\'><input type=\'radio\' name=\'whenGo\' value=\'pick\' ' +
+    'onchange=\'goText()\'><span><b>At a time I pick.</b> <input type=\'datetime-local\' ' +
+    'id=\'pickWhen\' onchange=\'pickIt()\' style=\'font:inherit;padding:4px;' +
+    'border:1px solid #bbb;border-radius:4px;\'></span></label>";' +
+    'if(d.calendar){h+="<p class=\'muted\' style=\'margin:4px 0 0;\'>Read off "+' +
+    'esc(d.calendar)+(d.titles?", plus anything on your other calendars that says "+' +
+    'esc(d.titles):"")+", between "+esc(d.hours)+" only. Nothing is written to your ' +
+    'calendar.</p>";}' +
+    'document.getElementById("when").innerHTML=h;goText();}' +
+    'function whenNow(){var r=document.querySelectorAll("input[name=whenGo]");' +
+    'for(var i=0;i<r.length;i++){if(r[i].checked){return r[i].value;}}return "now";}' +
+    'function pickIt(){var r=document.querySelectorAll("input[name=whenGo]");' +
+    'for(var i=0;i<r.length;i++){if(r[i].value==="pick"){r[i].checked=true;}}goText();}' +
+    'function goWhen(){var v=whenNow();' +
+    'if(v==="pick"){return document.getElementById("pickWhen").value;}' +
+    'return v==="now"?"":v;}' +
+    'function goText(){var b=document.getElementById("go");if(!b)return;' +
+    'if(howNow()==="draft"){b.innerHTML="Put them in my Drafts";return;}' +
+    'var t=document.getElementById("test");' +
+    'if(t&&t.checked){b.innerHTML="Send me a test";return;}' +
+    'var when=goWhen();' +
+    'if(!when){b.innerHTML="Send them";return;}' +
+    'var said=(window.__times&&(window.__times.times||[]).filter(function(t){' +
+    'return t.iso===when;})[0]);' +
+    'b.innerHTML="Hold them until "+esc(said?said.words:when.replace("T"," "));}' +
+    'function callOff(){google.script.run.withSuccessHandler(function(){' +
+    'window.__times=null;times();}).withFailureHandler(fail)' +
+    '.api_cancelScheduledSend();}' +
     'function tickAll(on){var b=document.querySelectorAll("input.f");' +
-    'for(var i=0;i<b.length;i++){if(!b[i].disabled){b[i].checked=!!on;}}}' +
+    'for(var i=0;i<b.length;i++){if(!b[i].disabled){b[i].checked=!!on;}}capped();}' +
     'function unwritten(){var b=document.querySelectorAll("input.f");' +
     'for(var i=0;i<b.length;i++){if(!b[i].disabled){' +
-    'b[i].checked=!b[i].getAttribute("data-sent");}}}' +
+    'b[i].checked=!b[i].getAttribute("data-sent");}}capped();}' +
     'function theseGrades(){var b=document.querySelectorAll("input.f");' +
     'for(var i=0;i<b.length;i++){if(!b[i].disabled){' +
-    'b[i].checked=b[i].getAttribute("data-band")==="1";}}}' +
+    'b[i].checked=b[i].getAttribute("data-band")==="1";}}capped();}' +
 
     'function peek(id){google.script.run.withSuccessHandler(function(p){' +
     'document.getElementById("peek").innerHTML="<div class=\'muted\'>Subject: "+' +
     'esc(p.subject)+"</div><pre class=\'letter\'>"+esc(p.text)+"</pre>";})' +
     '.withFailureHandler(fail).api_schedulingPreview(id,divKey(),window.__typed);}' +
 
-    'function send(){var ids=[],b=document.querySelectorAll("input.f");' +
-    'for(var i=0;i<b.length;i++){if(b[i].checked){ids.push(b[i].value);}}' +
+    /* How many of the ticked ones this run takes, and what that leaves. */
+    'function capNow(){var c=parseInt(document.getElementById("cap").value,10);' +
+    'return c>0?c:0;}' +
+    'function ticked(){var out=[],b=document.querySelectorAll("input.f");' +
+    'for(var i=0;i<b.length;i++){if(b[i].checked){out.push(b[i].value);}}return out;}' +
+    'function capped(){var all=ticked().length,c=capNow();' +
+    'var said=document.getElementById("capsaid");' +
+    'if(!c||c>=all){said.innerHTML=all?" All "+all+" of them.":"";}' +
+    'else{said.innerHTML=" The first "+c+" of the "+all+" ticked, leaving "+(all-c)+' +
+    '" for next time.";}goText();}' +
+    'function send(){var ids=ticked();' +
     'if(!ids.length){fail({message:"Tick at least one family."});return;}' +
+    'var cap=capNow();' +
+    'if(cap&&ids.length>cap){ids=ids.slice(0,cap);}' +
     'var drafts=howNow()==="draft";' +
     'var test=!drafts&&document.getElementById("test").checked;' +
+    'var when=drafts?"":goWhen();' +
     'if(!drafts&&!test&&!confirmReal(ids.length)){return;}' +
+    'if(when&&!test){document.getElementById("go").disabled=true;' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'document.getElementById("go").disabled=false;' +
+    'document.getElementById("out").innerHTML="<div class=\'free\'><b>"+ids.length+' +
+    '" letter(s) will go "+esc(r.waiting?r.waiting.words:"as arranged")+".</b>' +
+    '<br><span class=\'muted\'>Leave the spreadsheet be; it does not have to be open. ' +
+    'Open this again to call it off.</span></div>";window.__times=null;times();})' +
+    '.withFailureHandler(function(e){document.getElementById("go").disabled=false;' +
+    'fail(e);}).api_scheduleScheduling(ids,divKey(),window.__typed,when);return;}' +
     'document.getElementById("go").disabled=true;' +
     'document.getElementById("out").innerHTML="<p class=\'muted\'>"+' +
     '(drafts?"Writing the drafts...":"Sending...")+"</p>";' +
@@ -2084,6 +2585,9 @@ function showSchedulingDialog() {
     'real.</span>";}' +
     'else{h+="<br>"+esc(r.to.join("; "))+"<br><span class=\'muted\'>Today\'s date is now ' +
     'against each of them in Scheduling Email Sent.</span>";}' +
+    'var left=ticked().length-r.sent;' +
+    'if(left>0&&!r.test){h+="<br><span class=\'muted\'>"+left+" more are still ticked ' +
+    'and have not been written to. Press it again when you are ready for them.</span>";}' +
     'if(r.typed&&!r.test){h+="<br><span class=\'muted\'>"+r.typed+" of them "+' +
     '(r.typed===1?"was":"were")+" typed in rather than on the Applicants sheet, so ' +
     'there is no row to mark and nothing was written down for "+' +

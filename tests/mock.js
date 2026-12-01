@@ -469,7 +469,13 @@ function makeMock() {
         atHour: function (h) { made.hour = h; return api; },
         nearMinute: function (m) { made.minute = m; return api; },
         everyDays: function (n) { made.days = n; return api; },
-        create: function () { global.__triggers.push(made); return made; }
+        at: function (when) { made.at = when; return api; },
+        create: function () {
+          made.uid = 'trig' + (global.__triggers.length + 1);
+          made.getUniqueId = function () { return made.uid; };
+          global.__triggers.push(made);
+          return made;
+        }
       };
       return api;
     }
@@ -530,15 +536,72 @@ function makeMock() {
     }
   };
 
-  global.PropertiesService = {
-    getScriptProperties: function () {
-      const store = {};
-      return {
-        getProperty: function (k) { return store[k] === undefined ? null : store[k]; },
-        setProperty: function (k, v) { store[k] = String(v); return this; },
-        deleteProperty: function (k) { delete store[k]; return this; }
-      };
+  /* Her calendar, as much of it as the send-time suggestions need. A
+   * test sets global.__events to the busy things in her day. */
+  global.__events = [];
+  const makeEvent = function (e) {
+    return {
+      getTitle: function () { return e.title || 'Busy'; },
+      getStartTime: function () { return e.start; },
+      getEndTime: function () { return e.end; },
+      isAllDayEvent: function () { return !!e.allDay; },
+      getMyStatus: function () { return e.status === undefined ? null : e.status; }
+    };
+  };
+  /* Her other calendars, the MS interviews one among them. A test sets
+   * global.__calendars = { 'MS Interviews': [events...] }; __events is
+   * her own. */
+  global.__calendars = {};
+  const makeCalendar = function (name, events) {
+    return {
+      getName: function () { return name; },
+      getId: function () { return name.toLowerCase().replace(/\s+/g, '-'); },
+      getEvents: function (from, to) {
+        return events().filter(function (e) {
+          return e.start < to && e.end > from;
+        }).map(makeEvent);
+      }
+    };
+  };
+  global.CalendarApp = {
+    GuestStatus: { NO: 'NO', YES: 'YES', MAYBE: 'MAYBE', INVITED: 'INVITED',
+      OWNER: 'OWNER' },
+    getDefaultCalendar: function () {
+      return makeCalendar('Maren', function () { return global.__events; });
+    },
+    getAllCalendars: function () {
+      const out = [CalendarApp.getDefaultCalendar()];
+      Object.keys(global.__calendars).forEach(function (name) {
+        out.push(makeCalendar(name, function () {
+          return global.__calendars[name] || [];
+        }));
+      });
+      return out;
+    },
+    getCalendarsByName: function (name) {
+      return CalendarApp.getAllCalendars().filter(function (c) {
+        return c.getName().toLowerCase() === String(name).toLowerCase();
+      });
     }
+  };
+
+  /* One store, kept between calls the way the real one is: a test can
+   * read it as global.__props. */
+  global.__props = {};
+  const propStore = function () {
+    return {
+      getProperty: function (k) {
+        return global.__props[k] === undefined ? null : global.__props[k];
+      },
+      setProperty: function (k, v) { global.__props[k] = String(v); return this; },
+      deleteProperty: function (k) { delete global.__props[k]; return this; },
+      getProperties: function () { return JSON.parse(JSON.stringify(global.__props)); }
+    };
+  };
+  global.PropertiesService = {
+    getScriptProperties: propStore,
+    getDocumentProperties: propStore,
+    getUserProperties: propStore
   };
 
   /**

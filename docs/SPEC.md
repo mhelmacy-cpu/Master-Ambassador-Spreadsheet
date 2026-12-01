@@ -1721,6 +1721,55 @@ Because the finished file is saved to Drive, this is the first thing in
 the script to need Drive itself, so the next run after pasting it asks
 her to allow that.
 
+### When the letters go out
+
+The letter asks the family to telephone her, so it should land when she
+can pick the telephone up. With "Send them from here" chosen, the dialog
+reads her calendar and offers a few times, each with its reason:
+
+    Now. They go as soon as you press the button.
+    tomorrow at 11:55 AM   straight after three back to back meetings,
+                           with an hour clear after it, and nothing
+                           until 1:00 PM
+    Thursday at 9:30 AM    7 hours clear to start the day, and nothing
+                           else booked
+    At a time I pick.      [a date and time box]
+
+**What counts as busy** comes from three places: her own calendar, the
+calendars named in Settings under **Other Calendars** (the MS
+interviews one), and anything on any other calendar she can see whose
+title matches **Also Busy If Title Says** ("with Maren"). An all-day
+banner is not busy, nor is a meeting she has declined, and the same
+meeting on two calendars counts once.
+
+**What makes a time good:** a clear run of at least **Shortest Free
+Run** minutes (45) inside **Calling Hours** (9:30 AM to 4:30 PM, the
+hours the letter itself names), ten minutes after whatever came before
+it, rounded to the next five. Coming out of a block of meetings run
+together counts for a great deal, since that is the hour she can
+answer; more than two hours clear counts for little more than one. One
+suggestion a day at most, so three suggestions are three real choices,
+and never a time that has already gone.
+
+**How many go at once is hers.** Beside the button is a box: leave it
+empty and every family ticked hears from her, put 5 in it and the first
+five do, with the rest still ticked and waiting when she comes back. It
+says what it is about to do ("The first 5 of the 12 ticked, leaving 7
+for next time") and what it left behind afterwards. Every letter is a
+telephone call to answer, so a batch she can get through beats a batch
+that goes out in one go.
+
+Picking one holds the send: the families as they are at that moment,
+the ones she typed in included, are kept and a one-off trigger wakes
+the script at that time. The dialog says what is waiting and can call
+it off, and the trigger deletes itself whether the send worked or not,
+so nothing goes twice. A test send ignores all of it and comes to her
+straight away, which is what the button then says.
+
+**Her calendar is only ever read.** Nothing is written to it, and with
+no calendar to read at all the whole of her calling hours counts as
+free, so she still gets times to choose from.
+
 ## Process and Schedule: the applications spreadsheet
 
 Two of the things in this script have nothing to do with a tour: the
