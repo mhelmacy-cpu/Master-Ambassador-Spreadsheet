@@ -220,6 +220,30 @@ console.log('\nand it writes under the last applicant, wherever that is');
        .filter(String).join(' | '));
 }
 
+console.log('\na first name and a surname pasted in two cells');
+{
+  const two=parseApplicants_(
+    'Maren\tHelmacy\t6\tPS 29\tK-5\tGina Bergman\tGina\tgina4@example.com')[0];
+  ok(two.student==='Maren Helmacy','both halves are the child: '+two.student);
+  ok(two.grade==='6','and the grade is still the grade: '+two.grade);
+  const one=parseApplicants_(
+    'Maren Helmacy\t6\tPS 29\tK-5\tGina Bergman\tGina\tgina4@example.com')[0];
+  ok(one.student==='Maren Helmacy','a whole name in one cell reads the same');
+  const turned=parseApplicants_(
+    'Helmacy, Maren\t6\tPS 29\tK-5\tGina Bergman\tGina\tgina4@example.com')[0];
+  ok(turned.student==='Maren Helmacy','and so does "Helmacy, Maren"');
+}
+
+console.log('\nwhat the script sees, for when a tab is read wrongly');
+{
+  const said=api_whatISee().text;
+  ok(/build /.test(said),'it says which build is running');
+  ok(/headers: A=/.test(said),'and lists the headers with their columns');
+  ok(/whole name:/.test(said)&&/parent 1:/.test(said),
+     'and which column it is using for what');
+  ok(!/@/.test(said),'with nobody\'s address in it');
+}
+
 console.log('\na whole name, then the first and the last out of it');
 {
   // "Maren Helmacy | Maren | Helmacy", which is how her sheet keeps them.

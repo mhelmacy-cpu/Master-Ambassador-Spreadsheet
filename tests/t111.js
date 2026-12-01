@@ -23,6 +23,21 @@ console.log('the name in brackets is the name they go by');
   .forEach(([was,want])=>ok(preferredName_(was)===want,
     '"'+was+'" reads as "'+preferredName_(was)+'"'));
 
+console.log('\nand the surname is never the thing that gets dropped');
+[['Bergman, Charles (Charlie)','Charlie Bergman'],
+ ['Bergman, Charles','Charles Bergman'],
+ ['Charles Bergman (Charlie)','Charlie Bergman'],
+ ['Walsh, Francesca','Francesca Walsh'],
+ ['Charlie','Charlie']]
+  .forEach(([was,want])=>ok(preferredName_(was)===want,
+    '"'+was+'" is "'+preferredName_(was)+'"'));
+{
+  const pasted=parseApplicants_(
+    'Bergman, Charles (Charlie)\t6\tPS 29\tK-5\tGina Bergman\tGina\tg@e.com')[0];
+  ok(pasted.student==='Charlie Bergman',
+     'and a row pasted that way keeps it: '+pasted.student);
+}
+
 console.log('\nand a familiar name in its own column takes the first name\'s place');
 [['Katherine Walsh','Katie','Katie Walsh'],
  ['Katherine Walsh','','Katherine Walsh'],

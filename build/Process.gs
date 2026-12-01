@@ -27,6 +27,11 @@ var SHEETS = {
   SETTINGS: 'Settings'
 };
 
+/* Bumped every time these two files change, so "Check This Script" can say
+ * which copy is in the editor. If the number it reports is not the one you
+ * were told to paste, the paste did not land. */
+var BUILD_ = '2026-12-01 k';
+
 var HEADERS = {};
 
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -684,12 +689,27 @@ function applicantsTab_(key) {
 function preferredName_(full) {
   const s = trim_(full);
   const m = /^(.*?)\s*\(([^)]+)\)\s*(.*)$/.exec(s);
-  if (!m) return s;
+  if (!m) return turnNameRound_(s);
   const pref = trim_(m[2]);
   /* Only a name in there. "(Deceased)" or "(2nd)" is not one, and nor
    * is anything with a digit in it. */
-  if (!pref || /\d/.test(pref)) return s;
-  return trim_((pref + ' ' + trim_(m[3])).replace(/\s+/g, ' '));
+  if (!pref || /\d/.test(pref)) return turnNameRound_(s);
+  const before = turnNameRound_(trim_(m[1]));
+  const after = trim_(m[3]);
+  /* "Charles (Charlie) Bergman": the surname is after the brackets. */
+  if (after) return trim_((pref + ' ' + after).replace(/\s+/g, ' '));
+  /* "Bergman, Charles (Charlie)" and "Charles Bergman (Charlie)": the
+   * surname is in front of them, and must not be lost with the first
+   * name it is standing next to. */
+  const words = before.split(/\s+/).filter(Boolean);
+  if (words.length > 1) return trim_(pref + ' ' + words.slice(1).join(' '));
+  return pref;
+}
+
+/** "Bergman, Charles" is Charles Bergman. Anything else is itself. */
+function turnNameRound_(text) {
+  const t = trim_(text);
+  return looksLikeName_(t) ? flipName_(t) : t;
 }
 
 /**
@@ -1051,6 +1071,64 @@ function api_applicantColumns(key) {
     fields: COLUMN_FIELDS_, now: named, saved: savedColumns_(read.where.tab),
     firstRow: read.firstRow, rows: read.rows.length
   };
+}
+
+/**
+ * What the script can see, in plain words, for her to copy out.
+ *
+ * Names and addresses are left out: the columns and the counts are
+ * what anybody would need to see why it is reading a tab wrongly.
+ */
+function api_whatISee() {
+  const lines = ['Process and Schedule, build ' + BUILD_];
+  try { lines.push('Spreadsheet: ' + ss_().getName()); } catch (err) { /* headless */ }
+  const letter = function (i) {
+    let out = '';
+    let n = i;
+    while (n >= 0) { out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26) - 1; }
+    return out;
+  };
+  SCHEDULING_LETTERS_.forEach(function (l) {
+    lines.push('');
+    let read = null;
+    try {
+      read = applicantsRead_(l.key);
+    } catch (err) {
+      lines.push(l.key + ': ' + err.message);
+      return;
+    }
+    const where = read.where;
+    lines.push(l.key + ' (' + l.label + ')');
+    if (where.trouble) lines.push('  trouble: ' + where.trouble);
+    lines.push('  tab: ' + (where.missing ? '(none)' : where.tab) +
+      (where.here ? ' (in this spreadsheet, not a division tab)' : ''));
+    if (!read.sheet) return;
+    lines.push('  ' + read.rows.length + ' applicant(s), first on row ' + read.firstRow);
+    lines.push('  headers: ' + read.headers.map(function (h, i) {
+      return trim_(h) ? letter(i) + '=' + h : '';
+    }).filter(Boolean).join(', '));
+    const cols = read.cols;
+    const name = function (i) {
+      return i === undefined || i === -1 ? '(none)' :
+        letter(i) + '=' + (read.headers[i] || '?');
+    };
+    lines.push('  whole name: ' + name(cols.student) + ', first: ' + name(cols.first) +
+      ', familiar: ' + name(cols.pref) + ', last: ' + name(cols.last));
+    lines.push('  grade: ' + name(cols.grade) + ', letter sent: ' + name(cols.sent));
+    cols.parents.forEach(function (p, i) {
+      lines.push('  parent ' + (i + 1) + ': name ' + name(p.name) + ', first ' +
+        name(p.first) + ', familiar ' + name(p.pref) + ', last ' + name(p.last) +
+        ', email ' + name(p.email));
+    });
+    if (!cols.parents.length) lines.push('  parents: none found on this tab');
+    const said = savedColumns_(where.tab);
+    if (Object.keys(said).length) {
+      lines.push('  you have set: ' + Object.keys(said).map(function (k) {
+        return k + '=' + said[k];
+      }).join(', '));
+    }
+  });
+  return { text: lines.join('\n') };
 }
 
 /** Her answer, written to Settings so it holds from then on. */
@@ -1576,9 +1654,19 @@ function parseApplicants_(text) {
     if (!cells.length) return;
     /* "Walsh, Francesca" is Francesca Walsh: Ravenna writes a list that
      * way round and she copies it as it stands. */
-    const student = preferredName_(looksLikeName_(cells[0]) ?
+    let student = preferredName_(looksLikeName_(cells[0]) ?
       flipName_(cells[0]) : cells[0]);
     if (!student || isEmail(student)) return;
+    /* A copy that keeps the first name and the surname in two cells of
+     * their own: "Maren" and then "Helmacy". Both are the child, and
+     * the surname is not a grade, a school or anything else. */
+    let took = 1;
+    if (student.indexOf(' ') === -1 && cells.length > 2 &&
+      looksLikePerson_(cells[1]) && cells[1].indexOf(' ') === -1 &&
+      !looksLikeGrade_(cells[1])) {
+      student = student + ' ' + trim_(cells[1]);
+      took = 2;
+    }
     const parents = [];
     cells.forEach(function (c, i) {
       if (!isEmail(c) || parents.length >= 2) return;
@@ -1609,11 +1697,11 @@ function parseApplicants_(text) {
     });
     let grade = '';
     cells.forEach(function (c, i) {
-      if (grade || i === 0 || i >= firstParent - 1) return;
+      if (grade || i < took || i >= firstParent - 1) return;
       if (looksLikeGrade_(c)) grade = c;
     });
     if (!grade) {
-      cells.slice(1).forEach(function (c) {
+      cells.slice(took).forEach(function (c) {
         if (!grade && looksLikeGrade_(c)) grade = c;
       });
     }
@@ -2612,7 +2700,8 @@ function showPasteDialog() {
     '<div id="out"></div>' +
     '<div style="margin-top:12px;">' +
     '<button id="go" onclick="put()" disabled>Add them</button>' +
-    '<button class="ghost" onclick="cols()">Which column is which</button></div>' +
+    '<button class="ghost" onclick="cols()">Which column is which</button>' +
+    '<button class="ghost" onclick="sawIt()">What the script sees</button></div>' +
     '<div id="map"></div>' +
     '<div id="done"></div>' +
     '<script>' +
@@ -2685,6 +2774,19 @@ function showPasteDialog() {
     'document.getElementById("mapsaid"+n).innerHTML=" Saved.";look();})' +
     '.withFailureHandler(fail).api_saveApplicantColumns(m.tab,map);}' +
 
+    /* Everything it can see about the tabs, in plain words, so a tab it
+     * is reading wrongly can be shown to somebody rather than guessed
+     * at. No names and no addresses are in it. */
+    'function sawIt(){var box=document.getElementById("map");' +
+    'box.innerHTML="<p class=\'muted\'>Looking...</p>";' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'box.innerHTML="<div class=\'byhand\'><label style=\'margin-top:0;\'>' +
+    'What the script sees</label><p class=\'sub\' style=\'margin:0 0 6px;\'>Copy ' +
+    'this and send it on if a tab is being read wrongly. No names or addresses ' +
+    'are in it.</p><textarea rows=\'14\' id=\'sawbox\'></textarea></div>";' +
+    'document.getElementById("sawbox").value=r.text;' +
+    'document.getElementById("sawbox").select();})' +
+    '.withFailureHandler(fail).api_whatISee();}' +
     'function put(){document.getElementById("go").disabled=true;' +
     'document.getElementById("done").innerHTML="<p class=\'muted\'>Writing them in...</p>";' +
     'google.script.run.withSuccessHandler(function(r){' +

@@ -1014,6 +1014,26 @@ Read back, a surname in a column of its own goes onto the name it
 belongs to and never twice, so a tab holding only a first name beside
 it still reads as "Frankie Walsh".
 
+**The surname is never the thing that gets dropped.** Ravenna writes a
+name four or five ways and all of them keep it: "Charles (Charlie)
+Bergman", "Bergman, Charles (Charlie)", "Bergman, Charles", "Charles
+Bergman (Charlie)" all read as Charlie or Charles **Bergman**. The
+bracketed name takes the first name's place and nothing else moves.
+
+**A first name and a surname in two cells of their own** are both the
+child: "Maren" then "Helmacy" reads as Maren Helmacy, the same as
+"Maren Helmacy" in one cell or "Helmacy, Maren". The cell is only taken
+as a surname where it is a single word that reads like a name and is
+not a grade.
+
+**"What the script sees"**, the other button, prints in plain words
+which build is running, which tab each division is being read off, how
+many applicants are on it, which row they start on, every header with
+its column letter, and which column it is using for the whole name, the
+first, the familiar, the last, the grade and each parent. No names and
+no addresses are in it, so it can be copied out and sent to somebody
+when a tab is being read wrongly.
+
 **"Which column is which"**, the button beside Add them, shows each
 processed tab, how many applicants it has, which row they start on, and
 which column it is using for the student, the surname, the grade and
