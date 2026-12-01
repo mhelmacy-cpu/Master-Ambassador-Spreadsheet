@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 f';
+var BUILD_ = '2026-12-01 g';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -11609,8 +11609,8 @@ function api_pasteApplicants(text) {
       return;
     }
     const made = api_schedulingAddToSheet(one, one.key);
-    done.push({ student: one.student, where: made.where,
-      added: !made.onFormatter ? false : true, row: made.row });
+    done.push({ student: one.student, where: made.where, key: one.key,
+      id: made.id, row: made.row, email: one.email1 || one.email2 });
   });
   clearReadCache_();
   const tabs = {};
@@ -11618,8 +11618,53 @@ function api_pasteApplicants(text) {
   return {
     added: done.length,
     tabs: Object.keys(tabs).map(function (t) { return t + ': ' + tabs[t]; }),
-    skipped: left
+    skipped: left,
+    /* Who they are, so the next thing she can do is write to them
+     * without going looking for them again. */
+    wrote: done.filter(function (d) { return d.email; }).map(function (d) {
+      return { id: d.id, key: d.key, student: d.student };
+    })
   };
+}
+
+/**
+ * The letters to the families she has just pasted in, and nothing else.
+ *
+ * They can span divisions, since a paste can hold a 7th grader and a
+ * Pre-K child, so each one gets the letter for the division it belongs
+ * to.
+ */
+function api_writeToPasted(list, drafts, whenText) {
+  const want = (list || []).filter(function (one) { return one && one.id && one.key; });
+  if (!want.length) throw new Error('There is nobody to write to.');
+  if (whenText) {
+    /* Held for a time off her calendar, the same as from the other
+     * dialog. One division at a time, because one letter is one
+     * division; the first is held and the rest go with it. */
+    const byKey = {};
+    want.forEach(function (one) {
+      byKey[one.key] = (byKey[one.key] || []).concat([String(one.id)]);
+    });
+    const keys = Object.keys(byKey);
+    if (keys.length > 1) {
+      throw new Error('These are in ' + keys.length + ' different divisions, which ' +
+        'take different letters. Hold them from Scheduling Emails a division at a ' +
+        'time, or write to them now.');
+    }
+    return api_scheduleScheduling(byKey[keys[0]], keys[0], [], whenText);
+  }
+  const byKey = {};
+  want.forEach(function (one) {
+    byKey[one.key] = (byKey[one.key] || []).concat([String(one.id)]);
+  });
+  let sent = 0;
+  const to = [];
+  Object.keys(byKey).forEach(function (key) {
+    const did = sendSchedulingEmails(byKey[key], false, !!drafts, key, []);
+    sent += did.sent;
+    did.to.forEach(function (one) { to.push(one); });
+  });
+  return { sent: sent, drafts: !!drafts, to: to };
 }
 
 /** The box she pastes a morning's applications into. */
@@ -11678,15 +11723,40 @@ function showPasteDialog() {
     'function put(){document.getElementById("go").disabled=true;' +
     'document.getElementById("done").innerHTML="<p class=\'muted\'>Writing them in...</p>";' +
     'google.script.run.withSuccessHandler(function(r){' +
+    'window.__wrote=r.wrote||[];' +
     'var h="<div class=\'free\'><b>"+r.added+" written in</b>"+' +
     '((r.tabs||[]).length?" ("+esc(r.tabs.join("; "))+")":"")+".";' +
     'if((r.skipped||[]).length){h+="<br><span class=\'muted\'>Left out: "+' +
     'esc(r.skipped.join("; "))+"</span>";}' +
-    'h+="</div>";document.getElementById("done").innerHTML=h;' +
+    'h+="</div>";' +
+    /* They are on the sheet now; writing to them is the next thing she
+     * would do, so it is offered here rather than in another dialog. */
+    'if(window.__wrote.length){h+="<div class=\'byhand\'><label style=\'margin-top:0;\'>' +
+    'Write to them</label><p class=\'sub\' style=\'margin:0 0 8px;\'>The scheduling ' +
+    'letter to the "+window.__wrote.length+" of them with an address: call me and we ' +
+    'will book the parent interview and the student assessment. Each gets the letter ' +
+    'for their own division.</p>' +
+    '<button onclick=\'letters(1)\'>Put their letters in my Drafts</button>' +
+    '<button class=\'ghost\' onclick=\'letters(0)\'>Send them now</button>' +
+    '<p class=\'sub\' style=\'margin:8px 0 0;\'>Or leave it: Scheduling Emails has ' +
+    'the test send, the calendar times and the rest of your applicants.</p>' +
+    '<div id=\'wrote\'></div></div>";}' +
+    'document.getElementById("done").innerHTML=h;' +
     'document.getElementById("paste").value="";' +
     'document.getElementById("out").innerHTML="";})' +
     '.withFailureHandler(function(e){document.getElementById("go").disabled=false;' +
     'fail(e);}).api_pasteApplicants(document.getElementById("paste").value);}' +
+    /* Not called write(): an inline onclick called write resolves to
+     * document.write, which blanks the page instead. */
+    'function letters(drafts){var box=document.getElementById("wrote");' +
+    'box.innerHTML="<p class=\'muted\'>"+(drafts?"Writing the drafts...":' +
+    '"Sending...")+"</p>";' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'box.innerHTML="<div class=\'free\'><b>"+r.sent+" letter(s) "+(r.drafts?' +
+    '"waiting in your Drafts":"sent")+".</b><br><span class=\'muted\'>"+' +
+    'esc((r.to||[]).join("; "))+"</span></div>";})' +
+    '.withFailureHandler(function(e){box.innerHTML="";fail(e);})' +
+    '.api_writeToPasted(window.__wrote,!!drafts,"");}' +
     '<\/script>';
   dialog_(html, 'Paste Applicants', 720, 720);
 }

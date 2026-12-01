@@ -996,6 +996,13 @@ From there it is the same door a typed family goes through: a child the
 tab already has gets their parents filled in beside them, and a child
 it has never seen is added to the end of it.
 
+**Then, and only then, the letters.** Once they are on the sheet the
+dialog offers the scheduling letter to the ones with an address, in
+drafts or sent, each getting the letter for its own division, because
+that is the next thing she would do and the order she does it in. The
+full Scheduling Emails dialog is still there for a test send, a
+calendar time, or the applicants who were already on the sheet.
+
 ### Pasting a batch in
 
 "Or paste a batch in" takes rows copied straight out of Ravenna, as

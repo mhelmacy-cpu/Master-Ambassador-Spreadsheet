@@ -26,7 +26,11 @@ ok(names.length>5,names.length+' dialogs: '+names.join(', '));
  * onclick is resolved against the element, then the form, then document,
  * then window, so a handler called all() never runs: document.all wins. */
 const taken=['all','forms','name','length','open','close','location','title',
-  'status','print','focus','blur','find','scroll','top','self','parent'];
+  'status','print','focus','blur','find','scroll','top','self','parent',
+  /* document.write blanks the page when it is called on a loaded one,
+   * so a button wired to a handler called write does exactly that. */
+  'write','writeln','images','links','body','head','clear','alert','confirm',
+  'prompt','stop','history','navigator','screen','frames','length'];
 
 let withScript=0;
 names.forEach(n=>{

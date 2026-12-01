@@ -167,6 +167,20 @@ console.log('\npasting a morning of applicants in, sorted onto their own tabs');
   ok(String(krow[0])==='Opal Reed'&&krow.indexOf('jo@example.com')!==-1,
      'and Opal is on the Pre-K one with her mother: '+krow.filter(Boolean).join(' / '));
   ok(ss.getSheets().length===3,'and no tab was invented for any of it');
+
+  /* On the sheet first, and then the letters, which is the order she
+   * works in. */
+  ok(did.wrote.length===2,'the two of them come back ready to be written to');
+  global.__drafts.length=0;
+  const letters=api_writeToPasted(did.wrote,true,'');
+  ok(letters.sent===2&&global.__drafts.length===2,
+     'both letters drafted: '+letters.to.join('; '));
+  ok(global.__drafts.map(d=>d.subject).filter((v,i,a)=>a.indexOf(v)===i).length===2,
+     'each one got the letter for its own division');
+  clearReadCache_();
+  let none='';
+  try { api_writeToPasted([],true,''); } catch(e){ none=e.message; }
+  ok(/nobody to write to/.test(none),'and nobody means nobody: "'+none+'"');
 }
 
 console.log('\nthe basic info sheets came along too');
