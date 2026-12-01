@@ -190,6 +190,36 @@ console.log('\npasting a morning of applicants in, sorted onto their own tabs');
   ok(/nobody to write to/.test(none),'and nobody means nobody: "'+none+'"');
 }
 
+console.log('\nand it writes under the last applicant, wherever that is');
+{
+  // A tab with a title above the headers, and an old note far below.
+  const odd=ss.insertSheet('Applications 1st-4th');
+  odd.getRange(1,1).setValue('2027-28 Applications, lower school');
+  odd.getRange(3,1,1,5).setValues([['Applicant Name','Entering Grade','School',
+    'Parent/Guardian 1 Name','Parent/Guardian 1 Email']]);
+  odd.getRange(4,1,2,5).setValues([
+    ['Pia Lindqvist','3','PS 89','Karin Lindqvist','karin@example.com'],
+    ['Juno Park','4','PS 41','Rosa Park','rosa@example.com']]);
+  odd.getRange(40,1).setValue('(old note, leave this alone)');
+  clearReadCache_();
+  const read=applicantsRead_('1-4');
+  ok(read.firstRow===4,'the headers are found on row '+(read.firstRow-1)+', not row 1');
+  ok(read.cols.student===0&&read.cols.parents[0].email===4,
+     'and the columns with them');
+  ok(read.rows.length===2,'two applicants, and the note 35 rows down is not one');
+  ok(nextApplicantRow_(read)===6,'so the next free row is '+nextApplicantRow_(read));
+  const put=api_pasteApplicants(
+    'Vance, Theo\t4\tPS 29\tK-3\tMia Vance\tMia\tmia2@example.com');
+  clearReadCache_();
+  ok(/row 6/.test(put.rows[0]),'and that is where he went: '+put.rows[0]);
+  ok(String(odd.getRange(6,1).getValue())==='Theo Vance'&&
+     String(odd.getRange(40,1).getValue())==='(old note, leave this alone)',
+     'under the last applicant, with the note left alone');
+  ok(String(odd.getRange(6,5).getValue())==='mia2@example.com',
+     'in the right columns: '+odd.getRange(6,1,1,5).getValues()[0]
+       .filter(String).join(' | '));
+}
+
 console.log('\nthe basic info sheets came along too');
 global.__dialogs.length=0;
 showBasicInfoDialog();

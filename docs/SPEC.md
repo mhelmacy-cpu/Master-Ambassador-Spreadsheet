@@ -994,7 +994,15 @@ rather than written somewhere she will not look at.
 
 From there it is the same door a typed family goes through: a child the
 tab already has gets their parents filled in beside them, and a child
-it has never seen is added to the end of it.
+it has never seen is added **under the last applicant on that tab**,
+not at the top and not at the bottom of the spreadsheet. The dialog
+says which row each one landed on.
+
+**Where the applicants start and stop** is worked out rather than
+assumed. The header row is the row out of the first ten that reads most
+like one, so a title or a blank line above the headers costs nothing,
+and the list ends at the first two empty rows in a row, so a note typed
+in forty rows below them is neither read as a child nor written over.
 
 **Then, and only then, the letters.** Once they are on the sheet the
 dialog offers the scheduling letter to the ones with an address, in

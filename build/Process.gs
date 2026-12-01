@@ -940,18 +940,71 @@ function applicantsRead_(key) {
     const where = applicantsTab_(key);
     const s = where.sheet;
     if (!s) {
-      return { where: where, sheet: null, headers: [],
+      return { where: where, sheet: null, headers: [], firstRow: 2,
         cols: applicantColumns_([]), rows: [] };
     }
     const last = s.getLastRow();
     const wide = Math.max(s.getLastColumn(), 1);
     const all = last < 1 ? [[]] : s.getRange(1, 1, last, wide).getValues();
-    const headers = (all[0] || []).map(function (h) { return trim_(h); });
+    /* The headers are usually row 1 and sometimes are not: a title, a
+     * blank line or a note above them is common enough. The row that
+     * reads most like a header row is the one, out of the first few. */
+    let at = 0;
+    let best = -1;
+    all.slice(0, Math.min(all.length, 10)).forEach(function (row, i) {
+      const headers = row.map(trim_);
+      const cols = applicantColumns_(headers);
+      let score = 0;
+      if (cols.student !== -1 || (cols.first !== -1 && cols.last !== -1)) score += 3;
+      if (cols.grade !== -1) score += 1;
+      cols.parents.forEach(function (p) { if (p.email !== -1) score += 2; });
+      /* A row of names and addresses is applicants, not headers. */
+      if (headers.some(function (h) { return /@/.test(h); })) score = 0;
+      if (score > best) { best = score; at = i; }
+    });
+    const headers = (all[at] || []).map(function (h) { return trim_(h); });
+    const cols = applicantColumns_(headers);
+    let rows = all.slice(at + 1);
+    /* Where the list of applicants stops. Two empty rows in a row end
+     * it, so a note typed in somewhere far below them is not read as a
+     * child, and the next applicant goes under the last one rather
+     * than under the note. */
+    const empty = function (r) {
+      if (applicantName_(r, cols)) return false;
+      return !cols.parents.some(function (p) {
+        return p.email !== -1 && trim_(r[p.email]);
+      });
+    };
+    for (let i = 0; i < rows.length - 1; i++) {
+      if (empty(rows[i]) && empty(rows[i + 1])) { rows = rows.slice(0, i); break; }
+    }
     return {
-      where: where, sheet: s, headers: headers, cols: applicantColumns_(headers),
-      rows: all.slice(1)
+      where: where, sheet: s, headers: headers, cols: cols,
+      /* The sheet row the first applicant sits on. */
+      firstRow: at + 2,
+      rows: rows
     };
   });
+}
+
+/**
+ * The next row on that tab with nobody in it.
+ *
+ * The bottom of her applicants, not the bottom of the spreadsheet: a
+ * note or a stray cell a hundred rows below them is not where the next
+ * applicant goes.
+ */
+function nextApplicantRow_(read) {
+  const cols = read.cols;
+  let last = read.firstRow - 1;
+  read.rows.forEach(function (r, i) {
+    const name = applicantName_(r, cols);
+    const anything = name || (cols.parents.some(function (p) {
+      return p.email !== -1 && trim_(r[p.email]);
+    }));
+    if (anything) last = i + read.firstRow;
+  });
+  return last + 1;
 }
 
 /**
@@ -985,7 +1038,8 @@ function schedulingFamilies_(key) {
       if (!names.length) missing.push('no parent name');
       if (!emails.length) missing.push('no parent email');
       const one = {
-        id: tag + (i + 2), row: i + 2, sheet: read.sheet, cols: cols,
+        id: tag + (i + read.firstRow), row: i + read.firstRow,
+        sheet: read.sheet, cols: cols,
         mine: tag === 'm', student: name, first: firstNameOf_(name),
         // "Jo Rivera and Alex Rivera". Whatever she typed is what it
         // says, so a couple who go by one line can still be typed as one.
@@ -1214,13 +1268,14 @@ function api_schedulingAddToSheet(fields, key) {
       read.rows.forEach(function (r, i) {
         if (at !== -1) return;
         const them = applicantNamesOf_(r, cols).map(norm_);
-        if (them.indexOf(norm_(name)) !== -1) at = i + 2;
+        if (them.indexOf(norm_(name)) !== -1) at = i + read.firstRow;
       });
       if (at === -1) {
         /* A child the processed tab does not have yet goes on the end
          * of it, in its own columns, rather than into a tab of her
-         * own: everything about an applicant stays in one place. */
-        at = Math.max(read.sheet.getLastRow(), 1) + 1;
+         * own: everything about an applicant stays in one place. The
+         * end means the next row with no applicant on it. */
+        at = nextApplicantRow_(read);
         const line = [];
         const put = function (col, value) {
           if (col !== -1 && trim_(value)) line[col] = trim_(value);
@@ -1236,10 +1291,10 @@ function api_schedulingAddToSheet(fields, key) {
         const wide = Math.max(read.sheet.getLastColumn(), line.length, 1);
         for (let k = 0; k < wide; k++) { if (line[k] === undefined) line[k] = ''; }
         read.sheet.getRange(at, 1, 1, wide).setValues([line.slice(0, wide)]);
-        read.rows[at - 2] = line;
+        read.rows[at - read.firstRow] = line;
       }
       if (at !== -1) {
-        const line = read.rows[at - 2] || [];
+        const line = read.rows[at - read.firstRow] || [];
         /* Where there is room. A parent already on that row stays
          * exactly as they are: this fills the gaps she is filling in,
          * it does not rewrite the formatter's work. */
@@ -1303,7 +1358,8 @@ function api_schedulingAddToSheet(fields, key) {
   put('Parent 2 Name', f.parent2);
   put('Parent 2 Email', f.email2);
   const at = Math.max(s.getLastRow(), 1) + 1;
-  s.getRange(at, 1, 1, Math.max(s.getLastColumn(), HEADERS[N].length)).setValues([row]);
+  s.getRange(at, 1, 1, Math.max(s.getLastColumn(), HEADERS[N].length))
+    .setValues([row.slice(0, Math.max(s.getLastColumn(), HEADERS[N].length))]);
   clearReadCache_();
   return { row: at, id: (from.where.here ? '' : 'm') + at, student: name,
     where: N, onFormatter: false };
@@ -2325,14 +2381,24 @@ function api_pasteApplicants(text) {
     }
     const made = api_schedulingAddToSheet(one, one.key);
     done.push({ student: one.student, where: made.where, key: one.key,
-      id: made.id, row: made.row, email: one.email1 || one.email2 });
+      id: made.id, row: made.row, email: one.email1 || one.email2,
+      added: !made.full });
   });
   clearReadCache_();
   const tabs = {};
-  done.forEach(function (d) { tabs[d.where] = (tabs[d.where] || 0) + 1; });
+  done.forEach(function (d) {
+    if (!tabs[d.where]) tabs[d.where] = [];
+    tabs[d.where].push(d.row);
+  });
   return {
     added: done.length,
-    tabs: Object.keys(tabs).map(function (t) { return t + ': ' + tabs[t]; }),
+    rows: done.map(function (d) { return d.student + ' on ' + d.where +
+      ', row ' + d.row; }),
+    tabs: Object.keys(tabs).map(function (t) {
+      const rows = tabs[t].sort(function (a, b) { return a - b; });
+      return t + ': ' + rows.length + (rows.length === 1 ? ' (row ' + rows[0] + ')' :
+        ' (rows ' + rows[0] + ' to ' + rows[rows.length - 1] + ')');
+    }),
     skipped: left,
     /* Who they are, so the next thing she can do is write to them
      * without going looking for them again. */
