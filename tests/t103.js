@@ -36,12 +36,16 @@ ok(api_schedulingPreview('3','5-8').text.indexOf("Cy's application")!==-1,
 
 const one=api_schedulingPreview('2','5-8');
 ok(one.subject==='LREI Scheduling: Parent Interview and Student Assessment','the subject is hers');
-ok(one.text.indexOf('Dear Jo Rivera,')===0,'it opens to the parent by name');
+ok(one.text.indexOf('Dear Jo,')===0,
+   'it opens to the parent by the name they are called by');
 ok(one.text.indexOf("Sam's application has been received")!==-1,'it names the child');
 ok(one.text.indexOf('212-477-5316 x298')!==-1,'her number is in it');
 ok(one.text.indexOf('ms-admissions@lrei.org')!==-1,'the admissions address is in it');
 ok(/Monday-Friday between the hours of 9:30AM-4:30PM/.test(one.text),'her hours are in it');
-ok(one.text.trim().slice(-5)==='Maren','it signs off as her');
+ok(/\nBest,\n\nMaren\n/.test(one.text),'it signs off as her');
+ok(/Maren Helmacy\nAssociate Director of Lower and Middle School Admissions/
+   .test(one.text),'and her signature is under it');
+ok(one.text.trim().slice(-12)==='www.lrei.org','ending at '+one.text.trim().slice(-12));
 ok(one.text.indexOf('{parent}')===-1&&one.text.indexOf('{student}')===-1,'no blanks left in it');
 ok(!/[\u2013\u2014]/.test(one.text),'not a dash in it that is not a hyphen');
 
@@ -61,7 +65,7 @@ const r=api_sendScheduling(['2'],false,false,'5-8');
 ok(r.sent===1&&!r.test,'a real send reports one letter');
 ok(global.__sent[0].to==='jo@example.com','it goes to the parent');
 ok(global.__sent[0].subject.indexOf('[TEST')===-1,'it is not marked as a test');
-ok(global.__sent[0].htmlBody.indexOf('Dear Jo Rivera,')!==-1,'the letter is in the body');
+ok(global.__sent[0].htmlBody.indexOf('Dear Jo,')!==-1,'the letter is in the body');
 ok(global.__sent[0].htmlBody.indexOf('<br>')!==-1,'her line breaks survive into the mail');
 clearReadCache_();
 ok(trim_(api_schedulingFamilies().families[0].sent)!=='','it is stamped as written to');

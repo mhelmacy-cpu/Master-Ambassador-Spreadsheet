@@ -57,7 +57,8 @@ ok(sameLs.split('student assessment').join('student playgroup')===sameKp,
   ok(/Dear Parent of /.test(t),k+' opens to the parent by name');
   ok(/9:30AM-4:30PM/.test(t),k+' keeps her hours');
   ok(/212-477-5316 x298/.test(t),k+' keeps her number');
-  ok(t.trim().slice(-5)==='Maren',k+' signs off as her');
+  ok(/\nBest,\n\nMaren\n/.test(t)&&/Maren Helmacy/.test(t),
+     k+' signs off as her, with her signature');
   ok(t.indexOf('{')===-1,k+' has no blanks left in it');
   ok(!/[\u2013\u2014]/.test(t),k+' has not a dash in it that is not a hyphen');
 });

@@ -67,7 +67,7 @@ ok(!by['Juno Park'].ready&&by['Juno Park'].missing==='no parent name and no pare
    'Juno is listed anyway, as "'+by['Juno Park'].missing+'"');
 ok(by['Nina Okafor'].id==='2','the ids are the rows they came off: '+by['Nina Okafor'].id);
 const peek=api_schedulingPreview('2','5-8',[]);
-ok(/Nina/.test(peek.text)&&/Dear Ada Okafor and Ben Okafor/.test(peek.text),
+ok(/Nina/.test(peek.text)&&/Dear Ada and Ben,/.test(peek.text),
    'and her letter reads "'+(peek.text.split('\n')[0])+'"');
 
 console.log('\na first name and a last name are one child');

@@ -38,9 +38,11 @@ ok(by['Cy Twombly'].email==='pat@example.com','a second parent with no address a
 ok(by['Max Fell'].ready,'only the second slot filled is still ready to write to');
 
 const two=api_schedulingPreview('2','5-8').text;
-ok(two.indexOf('Dear Jo Rivera and Alex Rivera,')===0,'both parents are greeted');
-ok(api_schedulingPreview('3','5-8').text.indexOf('Dear Lee Chen,')===0,'one parent is greeted alone');
-ok(api_schedulingPreview('4','5-8').text.indexOf('Dear Pat Twombly and Sal Twombly,')===0,
+ok(two.indexOf('Dear Jo and Alex,')===0,
+   'both parents are greeted, by their first names');
+ok(api_schedulingPreview('3','5-8').text.indexOf('Dear Lee,')===0,
+   'one parent is greeted alone');
+ok(api_schedulingPreview('4','5-8').text.indexOf('Dear Pat and Sal,')===0,
   'a parent with no address is still greeted');
 ok(two.indexOf("Sam's application")!==-1,'the child is still named once');
 

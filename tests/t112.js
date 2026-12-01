@@ -79,7 +79,9 @@ clearReadCache_();
 ok(did.sent===2&&global.__drafts.length===2,'two drafts');
 const first=global.__drafts[0];
 const said=String(first.htmlBody||first.body||'').replace(/<[^>]*>/g,' ');
-ok(/Dear Gina Bergman,/.test(said),'addressed to the parent by name');
+ok(/Dear Gina,/.test(said),'addressed to the parent by name');
+ok(/Maren Helmacy/.test(said)&&/272 Sixth Avenue/.test(said),
+   'with her signature under it here too');
 ok(/Charlie's application/.test(said),'about Charlie, not Charles');
 const tab=ss.getSheetByName('Applications 5th-8th');
 const head=tab.getRange(1,1,1,tab.getLastColumn()).getValues()[0];

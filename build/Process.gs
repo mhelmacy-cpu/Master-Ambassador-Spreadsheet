@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 k';
+var BUILD_ = '2026-12-01 l';
 
 var HEADERS = {};
 
@@ -88,6 +88,20 @@ var JOBS = {
   PASSOFF: 'Pass Off'
 };
 
+/* Her sign-off under the letter, as she writes it. Hers to change on
+ * the Settings sheet, where it is one cell with the lines in it. */
+var DEFAULT_SIGNATURE_ = [
+  '--',
+  'Maren Helmacy',
+  'Associate Director of Lower and Middle School Admissions',
+  'LREI (Little Red School House & Elisabeth Irwin High School)',
+  '272 Sixth Avenue',
+  'New York, NY 10014',
+  '(212) 477-5316 x298',
+  'mhelmacy@lrei.org',
+  'www.lrei.org'
+].join('\n');
+
 var DEFAULT_SETTINGS = [
   /* The letters this script sends are admissions letters, not
    * anything to do with a tour. */
@@ -129,6 +143,7 @@ var DEFAULT_SETTINGS = [
   ['Calling Hours Start', '9:30 AM'],
   ['Calling Hours End', '4:30 PM'],
   ['Shortest Free Run', '45'],
+  ['Email Signature', DEFAULT_SIGNATURE_],
   /* Besides her own: the calendars a meeting makes her unreachable on,
    * and the words that make an event on anybody else's calendar count
    * as well. */
@@ -477,7 +492,10 @@ var MAIL_STYLE_ = 'font-family:Arial,Helvetica,sans-serif;font-size:14px;line-he
  */
 function schedulingBody_(admissions, event) {
   return [
-    'Dear {parent},',
+    /* Her parents by the name they are called by: "Dear Alana and
+     * Mattie,". {parent} is the whole name, for a letter that wants
+     * one. */
+    'Dear {parents},',
     '',
     'Thank you for applying to LREI! {student}\'s application has been received and ' +
       'processed for payment, and we are now ready to schedule the ' + event + ' and ' +
@@ -487,6 +505,10 @@ function schedulingBody_(admissions, event) {
       ' at your earliest convenience. Given the complexity of scheduling, phone contact ' +
       'is the preferred method for scheduling appointments.',
     '',
+    'Due to a large influx of applications, there may be a brief delay in my returning ' +
+      'your call should I miss you on the first attempt, but I will follow up as ' +
+      'promptly as possible.',
+    '',
     'As a reminder, notifications regarding admissions decisions will be sent via email ' +
       'from ' + admissions + '.',
     '',
@@ -495,7 +517,9 @@ function schedulingBody_(admissions, event) {
     '',
     'Best,',
     '',
-    'Maren'
+    'Maren',
+    '',
+    '{signature}'
   ].join('\n');
 }
 
@@ -575,8 +599,13 @@ function schedulingGrade_(value) {
  * comes out as Sam rather than as Rivera.
  */
 function firstNameOf_(name) {
-  const whole = flipName_(name);
-  const bits = trim_(whole).split(/\s+/);
+  const whole = preferredName_(flipName_(name));
+  const bits = trim_(whole).split(/\s+/).filter(Boolean);
+  /* "Mr. Cormac Walsh" is Cormac: nobody is greeted as Mr. */
+  while (bits.length > 1 && /^(mr|mrs|ms|mx|dr|prof|rev|sir|madam|miss)\.?$/
+      .test(norm_(bits[0]))) {
+    bits.shift();
+  }
   return bits.length ? bits[0] : '';
 }
 
@@ -1311,17 +1340,64 @@ function schedulingFamilies_(key) {
 }
 
 /** The letter for one family, as the plain text she would have typed. */
+/**
+ * "Alana and Mattie": her parents as they are spoken to.
+ *
+ * A name that is not a name, which is what "Parent of Robin Chen" is,
+ * is left exactly as she typed it: there is no first name in it to
+ * take.
+ */
+function greetingName_(one) {
+  const name = trim_(one);
+  if (!name || /\bof\b/i.test(name)) return name;
+  return firstNameOf_(name) || name;
+}
+
+function parentFirstNames_(family) {
+  const names = (family.parent || '').split(/\s+and\s+/)
+    .map(function (one) { return greetingName_(one); })
+    .filter(Boolean);
+  const seen = {};
+  const kept = names.filter(function (n) {
+    if (seen[norm_(n)]) return false;
+    seen[norm_(n)] = true;
+    return true;
+  });
+  return kept.length ? kept.join(' and ') : trim_(family.parent);
+}
+
+/** Her sign-off, hers to change on the Settings sheet. */
+function emailSignature_() {
+  return String(setting_('Email Signature', DEFAULT_SIGNATURE_));
+}
+
 function schedulingText_(family, key) {
   return String(schedulingLetter_(key).body)
+    .split('{parents}').join(parentFirstNames_(family))
     .split('{parent}').join(family.parent)
-    .split('{student}').join(family.first || family.student);
+    .split('{student}').join(family.first || family.student)
+    .split('{signature}').join(emailSignature_());
 }
 
 /** The same letter as the mail body, her line breaks kept. */
 function schedulingHtml_(family, key) {
   return '<div style="' + MAIL_STYLE_ + '">' +
-    escapeHtml_(schedulingText_(family, key)).split('\n').join('<br>') +
+    linkify_(escapeHtml_(schedulingText_(family, key))).split('\n').join('<br>') +
     '</div>';
+}
+
+/**
+ * The website and the email address in her signature, as links.
+ *
+ * Run over text that has already been escaped, so what goes in is
+ * hers and what comes out is only ever an anchor around it.
+ */
+function linkify_(escaped) {
+  return String(escaped)
+    .replace(/\b(www\.[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
+      '<a href="https://$1">$1</a>')
+    .replace(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b(?![^<]*<\/a>)/g,
+      '<a href="mailto:$1">$1</a>');
 }
 
 function schedulingSubject_(key) { return schedulingLetter_(key).subject; }
@@ -3245,7 +3321,7 @@ function onOpen() {
  * wording of the letters, the sender name and the lines that go on a
  * basic info sheet become hers to edit.
  */
-var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email',
+var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email', 'Email Signature',
   'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
   'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
   'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',

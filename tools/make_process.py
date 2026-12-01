@@ -70,7 +70,7 @@ function onOpen() {
  * wording of the letters, the sender name and the lines that go on a
  * basic info sheet become hers to edit.
  */
-var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email',
+var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email', 'Email Signature',
   'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
   'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
   'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',

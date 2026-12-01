@@ -1124,10 +1124,18 @@ it is there. An address with no @ in it counts as missing.
     Scheduling Email Sent    written by the command, never typed
     Notes                    hers
 
-A child with two parents gets one letter addressed to both of them, with
-both greeted by name: "Dear Jo Rivera and Alex Rivera,". Whatever she
-typed is what it says, so a couple who go by one line can be typed as one
-and the second pair left empty.
+A child with two parents gets one letter addressed to both of them,
+greeted **by the names they are called by**: "Dear Alana and Mattie,".
+A title is not a name, so "Mr. Cormac Walsh" is greeted as Cormac, and
+something that is not a name at all, which is what "Parent of Robin
+Chen" is, is left exactly as she typed it. A couple who go by one line
+can still be typed as one, with the second pair left empty.
+
+**Her signature goes under every letter**, after "Best, Maren": her
+name, her title, the school, the address, her number, her email and the
+website, with the address and the website as links in the email itself.
+It is one cell on the Settings sheet, **Email Signature**, so changing
+it there changes every letter.
 
 Either pair can stand alone. One parent is one address and no stray
 comma, a second parent with no address of their own is still greeted, and

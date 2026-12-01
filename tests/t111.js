@@ -74,7 +74,7 @@ ok(by['Charlie Bergman'].parent==='Gina Bergman and Jake Bergman',
 ok(by['Robert Ng'].parent==='Katie Ng',
    'and Katherine, who goes by Katie, is '+by['Robert Ng'].parent);
 const letter=api_schedulingPreview(by['Charlie Bergman'].id,'5-8',[]);
-ok(/^Dear Gina Bergman and Jake Bergman,/.test(letter.text),
+ok(/^Dear Gina and Jake,/.test(letter.text),
    'the letter opens "'+letter.text.split('\n')[0]+'"');
 ok(/Charlie's application/.test(letter.text),
    'and it is Charlie\'s application, not Charles\'s');
@@ -222,6 +222,36 @@ console.log('\nwhatever her sheet calls the parent columns');
   const row=['Juno Park','5','Katherine','Katie','Park','katie@example.com'];
   ok(applicantName_(row,c.parents[0])==='Katie Park',
      'so the letter goes to '+applicantName_(row,c.parents[0]));
+}
+
+console.log('\nthe letter as she writes it');
+{
+  const fam={parent:'Alana Shapiro and Mattie Shapiro',first:'Wren',
+    student:'Wren Shapiro'};
+  const said=schedulingText_(fam,'5-8');
+  ok(said.indexOf('Dear Alana and Mattie,')===0,
+     'it opens "'+said.split('\n')[0]+'"');
+  ok(said.replace(/\s+/g,' ').indexOf('Due to a large influx of applications, there '+
+     'may be a brief delay in my returning your call should I miss you on the first '+
+     'attempt, but I will follow up as promptly as possible.')!==-1,
+     'the delay paragraph is in it, word for word');
+  ok(/Best,\n\nMaren\n\n--\nMaren Helmacy/.test(said),'and her signature under it');
+  ok(/Associate Director of Lower and Middle School Admissions/.test(said)&&
+     /272 Sixth Avenue/.test(said)&&/New York, NY 10014/.test(said)&&
+     /\(212\) 477-5316 x298/.test(said)&&/mhelmacy@lrei\.org/.test(said)&&
+     /www\.lrei\.org/.test(said),'with every line of it');
+  const html=schedulingHtml_(fam,'5-8');
+  ok(/<a href="https:\/\/www\.lrei\.org">www\.lrei\.org<\/a>/.test(html),
+     'the website is a link in the email');
+  ok(/<a href="mailto:mhelmacy@lrei\.org">/.test(html),'and so is her address');
+  ok(!/<a href="mailto:[^"]*">[^<]*<\/a><\/a>/.test(html),'and never twice over');
+  /* Her sign-off is hers: a Settings row takes its place. */
+  setSetting_('Email Signature','--\nMaren');
+  clearReadCache_();
+  ok(/Best,\n\nMaren\n\n--\nMaren$/.test(schedulingText_(fam,'5-8')),
+     'changed in Settings, the letter follows');
+  setSetting_('Email Signature',DEFAULT_SIGNATURE_);
+  clearReadCache_();
 }
 
 console.log('\nthe dialog has somewhere to paste it');
