@@ -85,7 +85,7 @@ const shown=api_sendTimes();
 ok(shown.calendar==='Maren and MS Interviews','read off "'+shown.calendar+'"');
 ok(shown.titles==='with Maren',
    'plus anything on another calendar that says "'+shown.titles+'"');
-ok(shown.hours==='9:30 AM to 4:30 PM','within '+shown.hours);
+ok(shown.hours==='9:30 AM to 5:00 PM','within '+shown.hours);
 ok(shown.times.every(t=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t.iso)),
    'each one as a time the box understands: '+(shown.times[0]||{}).iso);
 ok(shown.waiting===null,'and nothing is waiting to go yet');

@@ -1131,6 +1131,10 @@ something that is not a name at all, which is what "Parent of Robin
 Chen" is, is left exactly as she typed it. A couple who go by one line
 can still be typed as one, with the second pair left empty.
 
+**The hours in the letter are the Calling Hours settings**, written
+the way she writes them ("9:30AM-5:00PM"), so the letter can never
+promise an hour the send times would not use.
+
 **Her signature goes under every letter**, after "Best, Maren": her
 name, her title, the school, the address, her number, her email and the
 website, with the address and the website as links in the email itself.
@@ -1836,8 +1840,9 @@ banner is not busy, nor is a meeting she has declined, and the same
 meeting on two calendars counts once.
 
 **What makes a time good:** a clear run of at least **Shortest Free
-Run** minutes (45) inside **Calling Hours** (9:30 AM to 4:30 PM, the
-hours the letter itself names), ten minutes after whatever came before
+Run** minutes (45) inside **Calling Hours** (9:30 AM to 5:00 PM, which
+are the hours the letter itself names, because the letter reads them
+from the same two settings), ten minutes after whatever came before
 it, rounded to the next five. Coming out of a block of meetings run
 together counts for a great deal, since that is the hour she can
 answer; more than two hours clear counts for little more than one. One

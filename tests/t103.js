@@ -41,7 +41,17 @@ ok(one.text.indexOf('Dear Jo,')===0,
 ok(one.text.indexOf("Sam's application has been received")!==-1,'it names the child');
 ok(one.text.indexOf('212-477-5316 x298')!==-1,'her number is in it');
 ok(one.text.indexOf('ms-admissions@lrei.org')!==-1,'the admissions address is in it');
-ok(/Monday-Friday between the hours of 9:30AM-4:30PM/.test(one.text),'her hours are in it');
+ok(/Monday-Friday between the hours of 9:30AM-5:00PM/.test(one.text),
+   'her hours are in it');
+/* And they are the hours on the Settings sheet, not words in the
+ * letter: the letter cannot promise an hour the send times would not
+ * use. */
+setSetting_('Calling Hours End','4:00 PM');
+clearReadCache_();
+ok(/9:30AM-4:00PM/.test(api_schedulingPreview('2','5-8').text),
+   'changed in Settings, the letter follows');
+setSetting_('Calling Hours End','5:00 PM');
+clearReadCache_();
 ok(/\nBest,\n\nMaren\n/.test(one.text),'it signs off as her');
 ok(/Maren Helmacy\nAssociate Director of Lower and Middle School Admissions/
    .test(one.text),'and her signature is under it');

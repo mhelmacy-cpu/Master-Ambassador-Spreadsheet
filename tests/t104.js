@@ -55,7 +55,7 @@ ok(sameLs.split('student assessment').join('student playgroup')===sameKp,
 // All three name the child and keep her hours.
 [['5-8',ms],['1-4',ls],['K/Pre-K',kp]].forEach(([k,t])=>{
   ok(/Dear Parent of /.test(t),k+' opens to the parent by name');
-  ok(/9:30AM-4:30PM/.test(t),k+' keeps her hours');
+  ok(/9:30AM-5:00PM/.test(t),k+' keeps her hours');
   ok(/212-477-5316 x298/.test(t),k+' keeps her number');
   ok(/\nBest,\n\nMaren\n/.test(t)&&/Maren Helmacy/.test(t),
      k+' signs off as her, with her signature');

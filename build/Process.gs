@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 l';
+var BUILD_ = '2026-12-01 m';
 
 var HEADERS = {};
 
@@ -141,7 +141,7 @@ var DEFAULT_SETTINGS = [
    * hours a send is worth timing for, and the shortest gap in her
    * calendar worth sending into, in minutes. */
   ['Calling Hours Start', '9:30 AM'],
-  ['Calling Hours End', '4:30 PM'],
+  ['Calling Hours End', '5:00 PM'],
   ['Shortest Free Run', '45'],
   ['Email Signature', DEFAULT_SIGNATURE_],
   /* Besides her own: the calendars a meeting makes her unreachable on,
@@ -512,7 +512,10 @@ function schedulingBody_(admissions, event) {
     'As a reminder, notifications regarding admissions decisions will be sent via email ' +
       'from ' + admissions + '.',
     '',
-    'I can be reached Monday-Friday between the hours of 9:30AM-4:30PM, and I\'m looking ' +
+    /* The hours come off the Settings sheet, the same ones the send
+     * times are worked out from, so the letter cannot promise an hour
+     * the script would not send in. */
+    'I can be reached Monday-Friday between the hours of {hours}, and I\'m looking ' +
       'forward to speaking to you soon.',
     '',
     'Best,',
@@ -1371,8 +1374,17 @@ function emailSignature_() {
   return String(setting_('Email Signature', DEFAULT_SIGNATURE_));
 }
 
+/** "9:30AM-5:00PM", the way she writes it in the letter. */
+function callingHoursWords_() {
+  const from = trim_(setting_('Calling Hours Start', '9:30 AM'));
+  const to = trim_(setting_('Calling Hours End', '5:00 PM'));
+  const tight = function (t) { return t.replace(/\s+/g, ''); };
+  return tight(from) + '-' + tight(to);
+}
+
 function schedulingText_(family, key) {
   return String(schedulingLetter_(key).body)
+    .split('{hours}').join(callingHoursWords_())
     .split('{parents}').join(parentFirstNames_(family))
     .split('{parent}').join(family.parent)
     .split('{student}').join(family.first || family.student)
