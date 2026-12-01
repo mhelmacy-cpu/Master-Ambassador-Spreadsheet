@@ -952,6 +952,50 @@ she sees.
 The date a letter went out is written back onto the tab the family came
 off, and a tab with no column for it gets one added at the end.
 
+### The name they go by
+
+Nobody is written to by a name they do not use. A sheet that keeps a
+first name, a familiar name and a last name is read as all three, and
+the familiar one takes the first name's place: Charles, Charlie,
+Bergman is **Charlie Bergman**. Ravenna's own way of writing it, with
+the familiar name in brackets inside the whole name ("Charles (Charlie)
+Bergman", "Mr. Cormac (Cormac) Walsh"), comes out the same way, title
+and all taken off.
+
+It holds for parents as much as for children, so the letter opens "Dear
+Katie Ng," where the sheet says Katherine. A familiar name that is
+already their first name changes nothing, and something in brackets
+that is not a name ("(2nd)") is left alone.
+
+Because the two forms are both that child, a family pasted in as
+Francesca Walsh finds the row the formatter wrote as Frankie Walsh, and
+is filled in beside her rather than added again underneath.
+
+### Pasting a batch in
+
+"Or paste a batch in" takes rows copied straight out of Ravenna, as
+many as she likes, and shows what it read before any of it lands.
+
+With the header row copied too, the headers say which column is which,
+exactly as they do on the formatter's sheet. Without it, **the
+addresses are the anchor**: each address found is a parent, and the two
+cells in front of it are that parent's name and the name they go by,
+which is how she copies them. The child is the first cell, turned round
+where Ravenna wrote it "Walsh, Francesca", and the grade is the first
+cell that is a grade on its own, so the "K-6" of grades attended at
+their last school is not mistaken for one.
+
+**Everything else on the row is hers and is passed over**: the school,
+the dates, the ticks and the notes she keeps beside them. A row whose
+address did not come over is listed as left out rather than written
+down half finished, and a paste with nothing applicant-shaped in it is
+refused.
+
+Each row then lands where a typed family lands: beside the child on the
+formatter's tab where there is room for a parent, on the Applicants tab
+here where there is not. A parent already on the row is never written
+over; only the empty places are filled.
+
 It also reads its own sheet, **Applicants**, which she fills, **or she
 types the family straight into the dialog** and fills nothing at all.
 

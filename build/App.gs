@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 a';
+var BUILD_ = '2026-12-01 b';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -7958,6 +7958,97 @@ function applicantsTab_(key) {
     file: mine.book.getName(), tabs: names, trouble: '' };
 }
 
+/**
+ * "Charles (Charlie) Bergman" is Charlie Bergman.
+ *
+ * Ravenna writes the name somebody goes by in brackets inside their
+ * full name. Nobody wants a letter addressed to the brackets.
+ */
+function preferredName_(full) {
+  const s = trim_(full);
+  const m = /^(.*?)\s*\(([^)]+)\)\s*(.*)$/.exec(s);
+  if (!m) return s;
+  const pref = trim_(m[2]);
+  /* Only a name in there. "(Deceased)" or "(2nd)" is not one, and nor
+   * is anything with a digit in it. */
+  if (!pref || /\d/.test(pref)) return s;
+  return trim_((pref + ' ' + trim_(m[3])).replace(/\s+/g, ' '));
+}
+
+/**
+ * Somebody's name with the name they go by in place of their first.
+ *
+ * A preferred name that is already their first name changes nothing,
+ * and one typed as a whole name ("Kit Mallory") stands as it is.
+ */
+function goesByName_(full, pref) {
+  const whole = preferredName_(full);
+  const want = trim_(pref);
+  if (!want) return whole;
+  const parts = whole.split(/\s+/).filter(Boolean);
+  if (!parts.length) return want;
+  if (norm_(parts[0]) === norm_(want)) return whole;
+  if (want.indexOf(' ') !== -1) return want;
+  return [want].concat(parts.slice(1)).join(' ');
+}
+
+/**
+ * A name out of one row, however that sheet keeps names: whole in one
+ * column, or a first, a preferred and a last in three. The name they go
+ * by wins over the one on the birth certificate, for the child and for
+ * the parents alike, because that is what she would have written.
+ */
+function applicantName_(r, slot) {
+  const get = function (i) { return i === undefined || i === -1 ? '' : trim_(r[i]); };
+  const whole = get(slot.name);
+  const pref = get(slot.pref);
+  if (whole) return goesByName_(whole, pref);
+  const last = get(slot.last);
+  return trim_([pref || get(slot.first), last].filter(Boolean).join(' '));
+}
+
+/**
+ * Every form of the name on a row, for matching somebody to it.
+ *
+ * She may paste "Francesca Walsh" for a child the sheet shows as
+ * Frankie Walsh, or the other way about, so both are answers to the
+ * same child.
+ */
+function applicantNamesOf_(r, slot) {
+  const get = function (i) { return i === undefined || i === -1 ? '' : trim_(r[i]); };
+  const last = get(slot.last);
+  const out = [applicantName_(r, slot), get(slot.name), preferredName_(get(slot.name)),
+    [get(slot.first), last].filter(Boolean).join(' '),
+    [get(slot.pref), last].filter(Boolean).join(' ')];
+  const seen = {};
+  return out.filter(function (x) {
+    if (!x || seen[norm_(x)]) return false;
+    seen[norm_(x)] = true;
+    return true;
+  });
+}
+
+/**
+ * Something that could be a person's name, and is plainly not a date,
+ * a grade, a telephone number or an address.
+ */
+function looksLikePerson_(text) {
+  const t = trim_(text);
+  if (t.length < 2 || /[0-9@\/]/.test(t)) return false;
+  if (!/^[A-Za-z][A-Za-z '.\-]*( [A-Za-z][A-Za-z '.\-]*)*$/.test(t)) return false;
+  return !/^(yes|no|n a|none|male|female|other|pre k|k)$/.test(norm_(t));
+}
+
+/**
+ * A cell that is a grade and nothing else: 6, 6th, K, Pre-K. Not
+ * "K-5", which is the grades a child has been at their last school.
+ */
+function looksLikeGrade_(text) {
+  const t = norm_(text);
+  if (!t) return false;
+  return /^(pre-?k|p-?k|t-?k|k|kindergarten|\d{1,2}(st|nd|rd|th)?)$/.test(t);
+}
+
 /** A header, as plainly as it can be compared. */
 function headerKey_(h) {
   return String(h == null ? '' : h).toLowerCase()
@@ -7978,17 +8069,28 @@ function applicantColumns_(headers) {
     return -1;
   };
   const isParent = function (k) { return /parent|guardian|mother|father|caregiver/.test(k); };
-  const out = { student: -1, first: -1, last: -1, grade: -1, sent: -1, parents: [] };
+  const out = { student: -1, first: -1, pref: -1, last: -1, grade: -1, sent: -1,
+    parents: [] };
 
   out.student = at(function (k) { return /(student|applicant|child)/.test(k) && /name/.test(k) &&
-    !isParent(k) && !/first|last|middle|nick|preferred/.test(k); });
+    !isParent(k) && !/first|last|middle|nick|preferred|goes by/.test(k); });
   if (out.student === -1) {
     out.student = at(function (k) { return k === 'student' || k === 'applicant' ||
       k === 'name' || k === 'child' || k === 'student name' || k === 'full name'; });
   }
-  if (out.student === -1) {
-    out.first = at(function (k) { return /first/.test(k) && /name/.test(k) && !isParent(k); });
-    out.last = at(function (k) { return /last|surname|family name/.test(k) && !isParent(k); });
+  /* The name she goes by is read whether or not the whole name is in a
+   * column of its own: with one it takes the place of the first name,
+   * without one it is the first name. */
+  out.pref = at(function (k) { return /preferred|nick|goes by|known as/.test(k) &&
+    !isParent(k); });
+  out.first = at(function (k) { return /(first|given)/.test(k) && /name/.test(k) &&
+    !isParent(k); });
+  out.last = at(function (k) { return /(last name|surname|family name)/.test(k) &&
+    !isParent(k); });
+  if (out.student === -1 && out.first === -1 && out.pref !== -1 && out.last === -1) {
+    /* A preferred name and nothing else to go on is the whole name. */
+    out.student = out.pref;
+    out.pref = -1;
   }
 
   out.grade = at(function (k) { return /grade/.test(k) &&
@@ -8008,24 +8110,43 @@ function applicantColumns_(headers) {
     const email = /e ?mail|address/.test(k) && !/home address|street|mailing/.test(k);
     if (!isParent(k) && !(email && /^e ?mail/.test(k))) return;
     if (!isParent(k) && !email) return;
+    /* Which part of the name this column is. "Parent First Name" is a
+     * first name, not parent number one, so the part is settled before
+     * the parent is. */
+    const role = email ? 'email' :
+      (/preferred|nick|goes by|known as/.test(k) ? 'pref' :
+        (/(first|given)/.test(k) ? 'first' :
+          (/(last name|surname|family name)/.test(k) ? 'last' : 'name')));
     let slot = (/(\d)/.exec(k) || [])[1];
     if (!slot) {
       if (/mother|^mom/.test(k)) slot = 'mother';
       else if (/father|^dad/.test(k)) slot = 'father';
       else if (/second|other/.test(k)) slot = '2';
-      else if (/first|primary/.test(k)) slot = '1';
-      else slot = email ? 'email' : 'name';
+      else if (role === 'name' && /primary/.test(k)) slot = '1';
+      else if (role === 'name') slot = 'name';
+      else if (role === 'email') slot = 'email';
+      else slot = 'split';
     }
-    if (!slots[slot]) { slots[slot] = { name: -1, email: -1, at: i }; order.push(slot); }
-    if (email) { if (slots[slot].email === -1) slots[slot].email = i; }
-    else if (slots[slot].name === -1) slots[slot].name = i;
+    if (!slots[slot]) {
+      slots[slot] = { name: -1, pref: -1, first: -1, last: -1, email: -1, at: i };
+      order.push(slot);
+    }
+    if (slots[slot][role] === -1) slots[slot][role] = i;
   });
-  /* "Parent Name" and "Parent Email" with no number are one parent, not
-   * two: they land in the "name" and "email" buckets and are joined. */
-  if (slots.name && slots.email && slots.name.email === -1 && slots.email.name === -1) {
-    slots.name.email = slots.email.email;
-    delete slots.email;
-    order.splice(order.indexOf('email'), 1);
+  /* One parent whose name and address are in separate unnumbered
+   * columns ("Parent Name", "Parent Email", or a first and a last with
+   * an email beside them) is one parent, not two. */
+  const hasName = function (x) {
+    return x.name !== -1 || x.pref !== -1 || x.first !== -1 || x.last !== -1;
+  };
+  const named = order.filter(function (x) { return hasName(slots[x]) &&
+    slots[x].email === -1 && !/^\d$/.test(x); });
+  const mailed = order.filter(function (x) { return !hasName(slots[x]) &&
+    slots[x].email !== -1 && !/^\d$/.test(x); });
+  if (named.length === 1 && mailed.length === 1) {
+    slots[named[0]].email = slots[mailed[0]].email;
+    delete slots[mailed[0]];
+    order.splice(order.indexOf(mailed[0]), 1);
   }
   /* In the order the columns sit in, which is the order she reads
    * them: the first parent on the sheet is the first parent here,
@@ -8033,6 +8154,9 @@ function applicantColumns_(headers) {
   order.sort(function (a, b) { return slots[a].at - slots[b].at; }).forEach(function (s) {
     if (out.parents.length < 2) out.parents.push(slots[s]);
   });
+  /* The child's columns read like a parent's, so the same reader does
+   * both: "name" is the whole name wherever there is one. */
+  out.name = out.student;
   return out;
 }
 
@@ -8058,7 +8182,8 @@ function applicantSourceNote_(key) {
   const cols = read.cols;
   const name = function (i) { return i === -1 ? '' : String(read.headers[i]); };
   const parents = cols.parents.map(function (p) {
-    return [name(p.name), name(p.email)].filter(Boolean).join(' + ');
+    return [name(p.name), name(p.first), name(p.pref), name(p.last), name(p.email)]
+      .filter(Boolean).join(' + ');
   }).filter(Boolean);
   return {
     here: where.here,
@@ -8066,8 +8191,8 @@ function applicantSourceNote_(key) {
     file: where.file,
     tab: where.tab,
     rows: read.rows.length,
-    student: cols.student !== -1 ? name(cols.student) :
-      [name(cols.first), name(cols.last)].filter(Boolean).join(' + '),
+    student: [name(cols.student), name(cols.first), name(cols.pref), name(cols.last)]
+      .filter(Boolean).join(' + '),
     grade: name(cols.grade),
     parents: parents,
     sent: name(cols.sent),
@@ -8107,14 +8232,13 @@ function schedulingFamilies_(key) {
   const take = function (read, tag) {
     const cols = read.cols;
     read.rows.forEach(function (r, i) {
-      const name = cols.student !== -1 ? trim_(r[cols.student]) :
-        [cols.first === -1 ? '' : trim_(r[cols.first]),
-          cols.last === -1 ? '' : trim_(r[cols.last])].filter(Boolean).join(' ');
+      const name = applicantName_(r, cols);
       if (!name) return;
       const names = [];
       const emails = [];
       cols.parents.forEach(function (p) {
-        if (p.name !== -1 && trim_(r[p.name])) names.push(trim_(r[p.name]));
+        const who = applicantName_(r, p);
+        if (who) names.push(who);
         if (p.email !== -1 && trim_(r[p.email])) emails.push(trim_(r[p.email]));
       });
       const grade = cols.grade === -1 ? '' : trim_(r[cols.grade]);
@@ -8319,26 +8443,57 @@ function api_schedulingAddToSheet(fields, key) {
       let at = -1;
       read.rows.forEach(function (r, i) {
         if (at !== -1) return;
-        const who = cols.student !== -1 ? trim_(r[cols.student]) :
-          [cols.first === -1 ? '' : trim_(r[cols.first]),
-            cols.last === -1 ? '' : trim_(r[cols.last])].filter(Boolean).join(' ');
-        if (norm_(who) === norm_(name)) at = i + 2;
+        const them = applicantNamesOf_(r, cols).map(norm_);
+        if (them.indexOf(norm_(name)) !== -1) at = i + 2;
       });
       if (at !== -1) {
-        const pairs = [[f.parent1, f.email1], [f.parent2, f.email2]];
-        pairs.forEach(function (pair, k) {
-          const slot = slots[k];
-          if (!slot) return;
-          if (slot.name !== -1 && trim_(pair[0])) {
-            read.sheet.getRange(at, slot.name + 1).setValue(trim_(pair[0]));
+        const line = read.rows[at - 2] || [];
+        /* Where there is room. A parent already on that row stays
+         * exactly as they are: this fills the gaps she is filling in,
+         * it does not rewrite the formatter's work. */
+        const already = {};
+        const spare = [];
+        slots.forEach(function (slot) {
+          const who = applicantName_(line, slot);
+          const mail = slot.email === -1 ? '' : trim_(line[slot.email]);
+          if (who) already[norm_(who)] = slot;
+          if (!who && !mail) spare.push(slot);
+        });
+        const put = function (slot, who, mail) {
+          if (who && !applicantName_(line, slot)) {
+            if (slot.name !== -1) {
+              read.sheet.getRange(at, slot.name + 1).setValue(who);
+            } else {
+              /* That tab keeps names in pieces, so the name she typed
+               * goes in in pieces: the first word in the first name
+               * column and the rest with the surname. */
+              const bits = who.split(/\s+/);
+              const firstCol = slot.first !== -1 ? slot.first : slot.pref;
+              if (firstCol !== -1) {
+                read.sheet.getRange(at, firstCol + 1).setValue(bits[0]);
+              }
+              if (slot.last !== -1 && bits.length > 1) {
+                read.sheet.getRange(at, slot.last + 1).setValue(bits.slice(1).join(' '));
+              }
+            }
           }
-          if (slot.email !== -1 && trim_(pair[1])) {
-            read.sheet.getRange(at, slot.email + 1).setValue(trim_(pair[1]));
+          if (mail && slot.email !== -1 && !trim_(line[slot.email])) {
+            read.sheet.getRange(at, slot.email + 1).setValue(mail);
           }
+        };
+        const full = [];
+        [[f.parent1, f.email1], [f.parent2, f.email2]].forEach(function (pair) {
+          const who = trim_(pair[0]);
+          const mail = trim_(pair[1]);
+          if (!who && !mail) return;
+          const slot = (who && already[norm_(who)]) || spare.shift();
+          if (!slot) { full.push(who || mail); return; }
+          put(slot, who, mail);
         });
         clearReadCache_();
         return { row: at, id: String(at), student: name,
-          where: read.where.tab, onFormatter: true };
+          where: read.where.tab, onFormatter: true,
+          full: full.length ? full.join(' and ') : '' };
       }
     }
   }
@@ -8379,6 +8534,114 @@ function api_schedulingSetSource(link) {
   if (!want) return { link: '', file: '' };
   const book = applicantsBook_();
   return { link: want, file: book ? book.book.getName() : '' };
+}
+
+/**
+ * Applicants copied out of Ravenna and pasted in, a row each.
+ *
+ * Two ways to read a paste, and it works out which it is looking at.
+ *
+ * With the header row copied too, the headers say what each column is,
+ * the same way they do on the formatter's own sheet.
+ *
+ * Without it, the addresses are the anchor: the way she copies them the
+ * parent block comes last, each parent written as their name, the name
+ * they go by, and then their address. So each address found is a
+ * parent, and the two cells in front of it are that parent's names. The
+ * child is the first cell on the row, and the grade is the first thing
+ * after it that reads like one.
+ */
+function parseApplicants_(text) {
+  const lines = String(text == null ? '' : text).split(/[\r\n]+/)
+    .filter(function (l) { return trim_(l) !== ''; });
+  if (!lines.length) return [];
+  const split = function (line) {
+    return (line.indexOf('\t') === -1 ? line.split(/\s{2,}/) : line.split('\t'))
+      .map(trim_);
+  };
+  const rows = lines.map(split);
+  const head = rows[0].map(headerKey_);
+  const looksLikeHeaders = head.some(function (h) { return /name/.test(h); }) &&
+    head.some(function (h) { return /e ?mail|grade/.test(h); });
+  const out = [];
+  if (looksLikeHeaders) {
+    const cols = applicantColumns_(rows[0]);
+    rows.slice(1).forEach(function (r) {
+      const name = applicantName_(r, cols);
+      if (!name) return;
+      const who = cols.parents.map(function (p) {
+        return { name: applicantName_(r, p),
+          email: p.email === -1 ? '' : trim_(r[p.email]) };
+      }).filter(function (p) { return p.name || p.email; });
+      out.push({
+        student: name, grade: cols.grade === -1 ? '' : trim_(r[cols.grade]),
+        parent1: (who[0] || {}).name || '', email1: (who[0] || {}).email || '',
+        parent2: (who[1] || {}).name || '', email2: (who[1] || {}).email || ''
+      });
+    });
+    return out;
+  }
+  const isEmail = function (c) { return /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(c); };
+  rows.forEach(function (r) {
+    const cells = r.filter(function (c) { return c !== ''; });
+    if (!cells.length) return;
+    /* "Walsh, Francesca" is Francesca Walsh: Ravenna writes a list that
+     * way round and she copies it as it stands. */
+    const student = preferredName_(looksLikeName_(cells[0]) ?
+      flipName_(cells[0]) : cells[0]);
+    if (!student || isEmail(student)) return;
+    const parents = [];
+    cells.forEach(function (c, i) {
+      if (!isEmail(c) || parents.length >= 2) return;
+      /* "Katherine Walsh", "Katie", katie@... : the name she goes by
+       * sits between the two, and is not a surname. */
+      const whole = i >= 2 && looksLikePerson_(cells[i - 2]) ? cells[i - 2] : '';
+      const goesBy = i >= 1 && looksLikePerson_(cells[i - 1]) ? cells[i - 1] : '';
+      const name = whole ? goesByName_(whole, goesBy) : preferredName_(goesBy);
+      parents.push({ name: name, email: c });
+    });
+    /* Everything else on the row is hers and is passed over: the
+     * school, the grades they have been there, whatever she keeps
+     * beside them. A grade is a grade on its own, so "K-5" is not one. */
+    let grade = '';
+    cells.slice(1).forEach(function (c) {
+      if (!grade && looksLikeGrade_(c)) grade = c;
+    });
+    /* A line with no address on it is only an applicant if it still
+     * reads like a row about a child: a name, and something else
+     * beside it. A sentence pasted in by mistake is neither. */
+    if (!parents.length && !(cells.length > 1 && looksLikePerson_(student))) return;
+    out.push({
+      student: student, grade: grade,
+      parent1: (parents[0] || {}).name || '', email1: (parents[0] || {}).email || '',
+      parent2: (parents[1] || {}).name || '', email2: (parents[1] || {}).email || ''
+    });
+  });
+  return out;
+}
+
+/** What a paste would come out as, for her to look at before it lands. */
+function api_parseApplicants(text) {
+  return { rows: parseApplicants_(text) };
+}
+
+/** A pasted batch, written down the same way one typed in is. */
+function api_schedulingAddMany(text, key) {
+  const rows = parseApplicants_(text);
+  if (!rows.length) throw new Error('Nothing in that paste looked like an applicant.');
+  const done = [];
+  const skipped = [];
+  rows.forEach(function (one) {
+    if (!trim_(one.student)) return;
+    if (!trim_(one.email1) && !trim_(one.email2)) {
+      skipped.push(one.student + ' (no email came over)');
+      return;
+    }
+    const made = api_schedulingAddToSheet(one, key);
+    done.push({ student: one.student, where: made.where,
+      onFormatter: !!made.onFormatter });
+  });
+  return { added: done.length, done: done, skipped: skipped };
 }
 
 function api_schedulingFamilies(key) {
@@ -10763,7 +11026,18 @@ function showSchedulingDialog() {
     'letter is recorded against them the way everybody else\'s is. Unticked, they are in ' +
     'this dialog only and nothing is written down anywhere.</span></label>' +
     '<div style="margin-top:10px;"><button onclick="addFam()">Add this family</button>' +
-    '<span class="muted" id="added"></span></div></div>' +
+    '<span class="muted" id="added"></span></div>' +
+
+    '<label style="margin-top:14px;">Or paste a batch in</label>' +
+    '<p class="sub" style="margin:0 0 4px;">Copy the rows out of Ravenna and paste them ' +
+    'here, header row and all if you have it. Otherwise it reads them the way you copy ' +
+    'them: the child first, and each parent as their name, the name they go by, and ' +
+    'their email.</p>' +
+    '<textarea id="pasted" rows="4" style="width:100%;box-sizing:border-box;font:inherit;' +
+    'padding:6px;border:1px solid #bbb;border-radius:4px;" oninput="sawPaste()"></textarea>' +
+    '<div id="pastesaw" class="muted" style="margin-top:4px;"></div>' +
+    '<div style="margin-top:8px;"><button id="pasteGo" onclick="addMany()" disabled>' +
+    'Add them all</button></div></div>' +
 
     '<div id="who"><p class="muted">Loading...</p></div>' +
     '<div id="out"></div>' +
@@ -10840,6 +11114,32 @@ function showSchedulingDialog() {
     'document.getElementById("tp1").focus();' +
     'document.getElementById("added").innerHTML=" Type "+esc(student)+"\'s parents ' +
     'above and press Add this family.";}' +
+    /* What the paste looks like before any of it lands, because a
+     * column out of place should be seen rather than written down. */
+    'function sawPaste(){var t=document.getElementById("pasted").value;' +
+    'if(!t.trim()){document.getElementById("pastesaw").innerHTML="";' +
+    'document.getElementById("pasteGo").disabled=true;return;}' +
+    'google.script.run.withSuccessHandler(function(p){var r=p.rows||[];' +
+    'document.getElementById("pasteGo").disabled=!r.length;' +
+    'if(!r.length){document.getElementById("pastesaw").innerHTML=' +
+    '"<span class=\'muted\'>Nothing in that looks like an applicant yet.</span>";return;}' +
+    'var h="<b>"+r.length+" read:</b><ul style=\'margin:4px 0 0;padding-left:18px;\'>";' +
+    'r.slice(0,6).forEach(function(x){h+="<li>"+esc(x.student)+(x.grade?" ("+esc(x.grade)+")":"")+' +
+    '" to "+esc([x.parent1,x.parent2].filter(Boolean).join(" and ")||"nobody")+' +
+    '" <span class=\'muted\'>"+esc([x.email1,x.email2].filter(Boolean).join(", ")||' +
+    '"no email")+"</span></li>";});' +
+    'if(r.length>6){h+="<li class=\'muted\'>and "+(r.length-6)+" more</li>";}' +
+    'document.getElementById("pastesaw").innerHTML=h+"</ul>";})' +
+    '.withFailureHandler(fail).api_parseApplicants(t);}' +
+    'function addMany(){document.getElementById("pasteGo").disabled=true;' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'document.getElementById("pasted").value="";' +
+    'var h="<b>"+r.added+" written down.</b>";' +
+    'if(r.skipped&&r.skipped.length){h+="<br><span class=\'muted\'>Left out: "+' +
+    'esc(r.skipped.join("; "))+"</span>";}' +
+    'document.getElementById("pastesaw").innerHTML=h;load();})' +
+    '.withFailureHandler(function(e){document.getElementById("pasteGo").disabled=false;' +
+    'fail(e);}).api_schedulingAddMany(document.getElementById("pasted").value,divKey());}' +
     'function dropFam(i){window.__typed.splice(i,1);' +
     'document.getElementById("added").innerHTML="";show(window.__fam||[]);}' +
     'function divKey(){return document.getElementById("div").value;}' +
