@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 i';
+var BUILD_ = '2026-12-01 j';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -8053,6 +8053,47 @@ function applicantName_(r, slot) {
 }
 
 /**
+ * A name written into whatever columns a sheet keeps for one.
+ *
+ * "Maren Helmacy, Maren, Helmacy": a tab with a whole name, a first
+ * name and a last name gets all three, one with a first and a last
+ * gets those two, and one with a single column gets the name. The
+ * familiar name column is left alone: that one is hers.
+ *
+ * Gives back what to write, as [[column, value], ...], so a caller can
+ * put it on a sheet or into a row it is still building.
+ */
+function nameIntoColumns_(slot, name) {
+  const bits = trim_(name).split(/\s+/).filter(Boolean);
+  if (!bits.length) return [];
+  const first = bits[0];
+  const last = bits.length > 1 ? bits.slice(1).join(' ') : '';
+  const out = [];
+  const has = function (col) { return col !== undefined && col !== -1; };
+  const put = function (col, value) {
+    if (has(col) && value) out.push([col, value]);
+  };
+  if (has(slot.first)) {
+    /* A first name column of its own means the other column holds the
+     * whole name, not a piece of it. */
+    put(slot.name, trim_(name));
+    put(slot.first, first);
+    put(slot.last, last);
+  } else if (has(slot.last) && has(slot.name)) {
+    /* A surname column with no first name beside it: the column that
+     * is there holds the rest of the name. */
+    put(slot.name, first);
+    put(slot.last, last);
+  } else if (has(slot.name)) {
+    put(slot.name, trim_(name));
+  } else {
+    put(slot.pref, first);
+    put(slot.last, last);
+  }
+  return out;
+}
+
+/**
  * Every form of the name on a row, for matching somebody to it.
  *
  * She may paste "Francesca Walsh" for a child the sheet shows as
@@ -8240,7 +8281,8 @@ function applicantSentColumn_(family) {
 /* The fields she can put a column against by hand, in the order the
  * dialog lists them. */
 var COLUMN_FIELDS_ = [
-  { key: 'student', what: 'Student name (or their first name)' },
+  { key: 'student', what: 'Student name (the whole name, or their first name)' },
+  { key: 'first', what: 'Student first name, where it has a column of its own' },
   { key: 'last', what: 'Student last name, if it is in its own column' },
   { key: 'grade', what: 'Grade they are applying to' },
   { key: 'p1name', what: 'Parent 1 name' },
@@ -8292,7 +8334,8 @@ function sayColumns_(tab, headers, cols) {
   Object.keys(said).forEach(function (key) {
     const at = find(said[key]);
     if (at === -1) return;
-    if (key === 'student') { cols.student = at; cols.name = at; cols.first = -1; }
+    if (key === 'student') { cols.student = at; cols.name = at; }
+    else if (key === 'first') cols.first = at;
     else if (key === 'last') cols.last = at;
     else if (key === 'grade') cols.grade = at;
     else if (key === 'p1name') { slot(0).name = at; slot(0).first = -1; }
@@ -8308,7 +8351,7 @@ function api_applicantColumns(key) {
   const read = applicantsRead_(key);
   const cols = read.cols;
   const now = {
-    student: cols.student !== -1 ? cols.student : cols.first,
+    student: cols.student, first: cols.first,
     last: cols.last, grade: cols.grade,
     p1name: cols.parents[0] ? (cols.parents[0].name !== -1 ? cols.parents[0].name :
       cols.parents[0].first) : -1,
@@ -8714,18 +8757,9 @@ function api_schedulingAddToSheet(fields, key) {
         const put = function (col, value) {
           if (col !== -1 && trim_(value)) line[col] = trim_(value);
         };
-        const bits = name.split(/\s+/);
-        if (cols.name !== -1 && cols.last === -1) {
-          put(cols.name, name);
-        } else if (cols.name !== -1) {
-          /* The name column beside a surname column holds the rest of
-           * the name, not all of it. */
-          put(cols.name, bits.slice(0, Math.max(1, bits.length - 1)).join(' '));
-          put(cols.last, bits.length > 1 ? bits[bits.length - 1] : '');
-        } else {
-          put(cols.first !== -1 ? cols.first : cols.pref, bits[0]);
-          put(cols.last, bits.slice(1).join(' '));
-        }
+        nameIntoColumns_(cols, name).forEach(function (bit) {
+          put(bit[0], bit[1]);
+        });
         put(cols.grade, f.grade);
         const wide = Math.max(read.sheet.getLastColumn(), line.length, 1);
         for (let k = 0; k < wide; k++) { if (line[k] === undefined) line[k] = ''; }
@@ -8747,28 +8781,9 @@ function api_schedulingAddToSheet(fields, key) {
         });
         const put = function (slot, who, mail) {
           if (who && !applicantName_(line, slot)) {
-            if (slot.name !== -1 && slot.last === -1) {
-              read.sheet.getRange(at, slot.name + 1).setValue(who);
-            } else if (slot.name !== -1) {
-              const bits = who.split(/\s+/);
-              read.sheet.getRange(at, slot.name + 1)
-                .setValue(bits.slice(0, Math.max(1, bits.length - 1)).join(' '));
-              if (bits.length > 1) {
-                read.sheet.getRange(at, slot.last + 1).setValue(bits[bits.length - 1]);
-              }
-            } else {
-              /* That tab keeps names in pieces, so the name she typed
-               * goes in in pieces: the first word in the first name
-               * column and the rest with the surname. */
-              const bits = who.split(/\s+/);
-              const firstCol = slot.first !== -1 ? slot.first : slot.pref;
-              if (firstCol !== -1) {
-                read.sheet.getRange(at, firstCol + 1).setValue(bits[0]);
-              }
-              if (slot.last !== -1 && bits.length > 1) {
-                read.sheet.getRange(at, slot.last + 1).setValue(bits.slice(1).join(' '));
-              }
-            }
+            nameIntoColumns_(slot, who).forEach(function (bit) {
+              read.sheet.getRange(at, bit[0] + 1).setValue(bit[1]);
+            });
           }
           if (mail && slot.email !== -1 && !trim_(line[slot.email])) {
             read.sheet.getRange(at, slot.email + 1).setValue(mail);

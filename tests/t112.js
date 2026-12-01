@@ -220,6 +220,35 @@ console.log('\nand it writes under the last applicant, wherever that is');
        .filter(String).join(' | '));
 }
 
+console.log('\na whole name, then the first and the last out of it');
+{
+  // "Maren Helmacy | Maren | Helmacy", which is how her sheet keeps them.
+  const three=ss.insertSheet('Applications 9-12');
+  three.getRange(1,1,1,8).setValues([['Student Name','First Name','Last Name',
+    'Grade Applying To','Parent 1 Name','Parent 1 First Name','Parent 1 Last Name',
+    'Parent 1 Email']]);
+  three.getRange(2,1,1,8).setValues([['Maren Helmacy','Maren','Helmacy','6',
+    'Gina Bergman','Gina','Bergman','gina@example.com']]);
+  setSetting_('Applicants Tab 1-4','Applications 9-12');
+  clearReadCache_();
+  const c=api_applicantColumns('1-4');
+  ok(c.now.student==='Student Name'&&c.now.first==='First Name'&&
+     c.now.last==='Last Name','all three are found: '+
+     [c.now.student,c.now.first,c.now.last].join(' / '));
+  ok(schedulingFamilies_('1-4')[0].student==='Maren Helmacy',
+     'and read back whole: '+schedulingFamilies_('1-4')[0].student);
+  api_pasteApplicants(
+    'Walsh, Francesca\t3\tPS 89\tK-2\tJanine Walsh\tJanine\tjanine2@example.com');
+  clearReadCache_();
+  const row=three.getRange(3,1,1,8).getValues()[0].map(String);
+  ok(row[0]==='Francesca Walsh'&&row[1]==='Francesca'&&row[2]==='Walsh',
+     'a pasted child fills all three: '+row.slice(0,3).join(' | '));
+  ok(row[4]==='Janine Walsh'&&row[5]==='Janine'&&row[6]==='Walsh',
+     'and so does her parent: '+row.slice(4,7).join(' | '));
+  setSetting_('Applicants Tab 1-4','');
+  clearReadCache_();
+}
+
 console.log('\nthe surname goes in, and into its own column where there is one');
 {
   const own=ss.insertSheet('Applications Prep');

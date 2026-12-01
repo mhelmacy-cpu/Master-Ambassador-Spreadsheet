@@ -998,11 +998,21 @@ it has never seen is added **under the last applicant on that tab**,
 not at the top and not at the bottom of the spreadsheet. The dialog
 says which row each one landed on.
 
-**The surname goes in.** A sheet that keeps it in a column of its own,
-beside a column holding only the first name or a whole name, is read as
-one name either way ("Frankie Walsh"), and a child written in has their
-surname put in that column rather than the whole name crammed into one.
-The same holds for a parent.
+**A name is written into whatever columns the tab keeps for one.**
+With a whole name, a first and a last, all three are filled from the
+one name she pasted:
+
+    Student Name      First Name   Last Name
+    Maren Helmacy     Maren        Helmacy
+
+With a first and a last only, those two; with one column, the whole
+name. The familiar name column is left alone, because that one is hers.
+Parents are written the same way, so "Janine Walsh" fills Parent 1
+Name, Parent 1 First Name and Parent 1 Last Name.
+
+Read back, a surname in a column of its own goes onto the name it
+belongs to and never twice, so a tab holding only a first name beside
+it still reads as "Frankie Walsh".
 
 **"Which column is which"**, the button beside Add them, shows each
 processed tab, how many applicants it has, which row they start on, and
