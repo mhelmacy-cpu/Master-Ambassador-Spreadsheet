@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 b';
+var BUILD_ = '2026-12-01 c';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -8148,10 +8148,16 @@ function applicantColumns_(headers) {
     delete slots[mailed[0]];
     order.splice(order.indexOf(mailed[0]), 1);
   }
-  /* In the order the columns sit in, which is the order she reads
-   * them: the first parent on the sheet is the first parent here,
-   * numbered or not. */
-  order.sort(function (a, b) { return slots[a].at - slots[b].at; }).forEach(function (s) {
+  /* Numbered columns go by their number, so moving Parent 2 in front
+   * of Parent 1 on the sheet does not swap who is greeted first.
+   * Columns with no number in them go by where they sit, which is the
+   * order she reads them in. */
+  const allNumbered = order.length > 0 && order.every(function (x) {
+    return /^\d$/.test(x);
+  });
+  order.sort(function (a, b) {
+    return allNumbered ? Number(a) - Number(b) : slots[a].at - slots[b].at;
+  }).forEach(function (s) {
     if (out.parents.length < 2) out.parents.push(slots[s]);
   });
   /* The child's columns read like a parent's, so the same reader does
@@ -8594,9 +8600,16 @@ function parseApplicants_(text) {
     cells.forEach(function (c, i) {
       if (!isEmail(c) || parents.length >= 2) return;
       /* "Katherine Walsh", "Katie", katie@... : the name she goes by
-       * sits between the two, and is not a surname. */
-      const whole = i >= 2 && looksLikePerson_(cells[i - 2]) ? cells[i - 2] : '';
-      const goesBy = i >= 1 && looksLikePerson_(cells[i - 1]) ? cells[i - 1] : '';
+       * sits between the two, and is not a surname. Where the names
+       * are not in front of the address they are behind it, which is
+       * the other way she might copy them. */
+      /* Never the first cell: that is the child, not a parent. */
+      let whole = i >= 3 && looksLikePerson_(cells[i - 2]) ? cells[i - 2] : '';
+      let goesBy = i >= 2 && looksLikePerson_(cells[i - 1]) ? cells[i - 1] : '';
+      if (!whole && !goesBy) {
+        whole = looksLikePerson_(cells[i + 1] || '') ? cells[i + 1] : '';
+        goesBy = looksLikePerson_(cells[i + 2] || '') ? cells[i + 2] : '';
+      }
       const name = whole ? goesByName_(whole, goesBy) : preferredName_(goesBy);
       parents.push({ name: name, email: c });
     });

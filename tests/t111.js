@@ -116,6 +116,25 @@ console.log('\nwith her own columns in among it');
      'and "Walsh, Francesca" is turned round: '+read[0].student);
 }
 
+console.log('\nand when she moves the columns about');
+{
+  /* Column order on her sheet is hers to change. The headers say what
+   * each one is, and a numbered parent keeps their number wherever
+   * their columns sit. */
+  const moved=applicantColumns_(['Grade Applying To','Parent 2 Name','Parent 2 Email',
+    'Applicant Name','Parent 1 Name','Parent 1 Email']);
+  ok(moved.student===3&&moved.grade===0,'the name and the grade are found where they are');
+  ok(moved.parents[0].name===4&&moved.parents[1].name===1,
+     'and parent 1 is still parent 1, though her columns come second');
+  const back=applicantColumns_(['Student Name','Parent Email','Parent Name','Grade']);
+  ok(back.parents.length===1&&back.parents[0].name===2&&back.parents[0].email===1,
+     'an unnumbered parent is one parent whichever way round her columns are');
+  const after=parseApplicants_('Juno Park\t5\trosa@example.com\tRosa Park\tRosa');
+  ok(after.length===1&&after[0].parent1==='Rosa Park'&&after[0].email1==='rosa@example.com',
+     'and a paste with the address first still reads: '+after[0].parent1+
+     ' at '+after[0].email1);
+}
+
 console.log('\nand with the header row copied too');
 const withHead=['Applicant Name\tGrade Applying To\tParent 1 Name\tParent 1 Email',
   'Juno Park\t5\tRosa Park\trosa@example.com'].join('\n');

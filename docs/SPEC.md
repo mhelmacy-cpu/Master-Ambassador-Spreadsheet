@@ -985,6 +985,13 @@ where Ravenna wrote it "Walsh, Francesca", and the grade is the first
 cell that is a grade on its own, so the "K-6" of grades attended at
 their last school is not mistaken for one.
 
+**The order of the columns is hers to change.** On the sheet nothing
+is read by position at all, and a numbered parent keeps their number
+wherever their columns are moved to, so Parent 2 sitting left of Parent
+1 does not swap who is greeted first. In a paste, the names are looked
+for in front of each address and then behind it, so either way round
+reads.
+
 **Everything else on the row is hers and is passed over**: the school,
 the dates, the ticks and the notes she keeps beside them. A row whose
 address did not come over is listed as left out rather than written
