@@ -28,7 +28,9 @@ function makeMock() {
 
   /* ---------- a sheet ---------- */
 
+  let sheetIds = 0;
   const makeSheet = function (name) {
+    const myId = ++sheetIds;
     const grid = [];                 // grid[row][col], 0 based
     const notes = {};
     const widths = {};
@@ -123,6 +125,7 @@ function makeMock() {
 
     const sheet = {
       getName: function () { return name; },
+      getSheetId: function () { return myId; },
       getRange: range,
       getDataRange: function () {
         return range(1, 1, Math.max(lastRow(), 1), Math.max(lastCol(), 1));
@@ -187,10 +190,20 @@ function makeMock() {
     getActiveSheet: function () { return ss.__active || ss.getSheets()[0]; }
   };
 
+  /* Other spreadsheets, for the applicants read off the one the
+   * application data formatter fills. A test makes one with book(). */
+  global.__books = {};
   global.SpreadsheetApp = {
     getActiveSpreadsheet: function () { return ss; },
     getActive: function () { return ss; },
-    openById: function () { return ss; },
+    openById: function (id) {
+      const other = global.__books[String(id)];
+      if (other) return other;
+      if (Object.keys(global.__books).length) {
+        throw new Error('File not found: ' + id);
+      }
+      return ss;
+    },
     flush: function () {},
     newDataValidation: function () {
       const rule = { values: [], allowInvalid: true };
@@ -528,7 +541,42 @@ function makeMock() {
     }
   };
 
-  return { sheets: sheets, ss: ss };
+  /**
+   * Another spreadsheet, the way hers opens one by id.
+   *
+   * book('abc', 'Application Data', {'5th-8th': [[headers...], [row...]]})
+   * and SpreadsheetApp.openById('abc') finds it.
+   */
+  const book = function (id, name, tabs) {
+    const made = {};
+    const order = [];
+    Object.keys(tabs || {}).forEach(function (tab) {
+      const s = makeSheet(tab);
+      const rows = tabs[tab] || [];
+      if (rows.length) {
+        const wide = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+        s.getRange(1, 1, rows.length, wide).setValues(rows.map(function (r) {
+          const out = r.slice();
+          while (out.length < wide) out.push('');
+          return out;
+        }));
+      }
+      made[tab] = s;
+      order.push(tab);
+    });
+    const other = {
+      getName: function () { return name; },
+      getId: function () { return id; },
+      getUrl: function () { return 'https://docs.google.com/spreadsheets/d/' + id; },
+      getSheetByName: function (n) { return made[n] || null; },
+      getSheets: function () { return order.map(function (n) { return made[n]; }); },
+      tabs: made
+    };
+    global.__books[String(id)] = other;
+    return other;
+  };
+
+  return { sheets: sheets, ss: ss, book: book };
 }
 
 module.exports = { makeMock: makeMock };

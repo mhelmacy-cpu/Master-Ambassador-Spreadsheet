@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-11-30 b';
+var BUILD_ = '2026-12-01 a';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -212,6 +212,17 @@ var DEFAULT_SETTINGS = [
   ['Basic Info Sheet Lines',
     'Marital Status: | Tour: | PI: | Assessment: | FA: | SIB: | Notes'],
   ['Basic Info Sheet Size', '18'],
+  /* The spreadsheet the application data formatter fills, which is
+   * where the applicants' names come from so she does not type them.
+   * Blank reads the Applicants tab in this spreadsheet instead. The
+   * tabs are worked out from their own names; a tab named something
+   * the script would not guess goes in the rows under this one. */
+  ['Applicants Spreadsheet Link',
+    'https://docs.google.com/spreadsheets/d/' +
+    '1L-HLs6A_EgMC7GJqd5aQQlkk6BXgzG6AePrsBYD0mpY/edit'],
+  ['Applicants Tab 5-8', ''],
+  ['Applicants Tab 1-4', ''],
+  ['Applicants Tab K/Pre-K', ''],
   ['Lobby Greeters Needed', '3'],
   ['Table Greeters Needed', '2'],
   /* The greeting job downstairs is not staffed from the roster any more:
@@ -7847,45 +7858,299 @@ function firstNameOf_(name) {
  * with the reason, because a name missing from a list is a name she
  * cannot act on.
  */
-function schedulingFamilies_() {
-  const N = SHEETS.APPLICANTS;
-  const out = [];
-  rows_(N).forEach(function (r, i) {
-    const name = trim_(cell_(r, N, 'Student Name'));
-    if (!name) return;
-    /* Either parent can be the only one, and a sheet set up before there
-     * was a second one says "Parent Name" with no number. Both are read,
-     * so neither costs her a retype. */
-    const names = [
-      trim_(cell_(r, N, 'Parent 1 Name')) || trim_(cell_(r, N, 'Parent Name')),
-      trim_(cell_(r, N, 'Parent 2 Name'))
-    ].filter(Boolean);
-    const emails = [
-      trim_(cell_(r, N, 'Parent 1 Email')) || trim_(cell_(r, N, 'Parent Email')),
-      trim_(cell_(r, N, 'Parent 2 Email'))
-    ].filter(Boolean);
-    const sent = trim_(cell_(r, N, 'Scheduling Email Sent'));
-    const grade = trim_(cell_(r, N, 'Grade'));
-    const missing = [];
-    if (!names.length) missing.push('no parent name');
-    if (!emails.length) missing.push('no parent email');
-    out.push({
-      id: String(i + 2),
-      row: i + 2,
-      student: name,
-      first: firstNameOf_(name),
-      // "Jo Rivera and Alex Rivera". Whatever she typed is what it says,
-      // so a couple who go by one line can still be typed as one.
-      parent: names.join(' and '),
-      emails: emails,
-      email: emails.join(', '),
-      grade: grade,
-      gradeNum: schedulingGrade_(grade),
-      sent: sent,
-      ready: missing.length === 0,
-      missing: missing.join(' and ')
-    });
+/* ---------- Where the applicants are read from ----------
+ *
+ * Her own Applicants tab to begin with, and from now on the
+ * spreadsheet the application data formatter fills, which has a tab per
+ * division. Paste its link into Settings (or into the scheduling
+ * dialog) and the letters are written off that instead.
+ *
+ * Nothing here knows what the formatter's columns are called. The
+ * headers are read and matched by what they say, so a sheet that calls
+ * it "Applicant Name" and one that calls it "Student Name" both work,
+ * and the dialog shows which column it decided was which so a wrong
+ * guess is visible rather than silent.
+ */
+
+/* Which tab belongs to which letter, worked out from the tab's own
+ * name. A tab she has named something else entirely can be named in
+ * Settings instead. */
+var APPLICANT_TAB_HINTS_ = {
+  '5-8': [/5\s*(?:th)?\s*[-\u2013to ]+\s*8/, /middle/],
+  '1-4': [/1\s*(?:st)?\s*[-\u2013to ]+\s*4/, /lower/],
+  'K/Pre-K': [/pre\s*-?\s*k/, /kinder/, /^k$/]
+};
+
+/** The spreadsheet id and the tab number out of a pasted link. */
+function parseSheetLink_(link) {
+  const s = trim_(link);
+  if (!s) return null;
+  const id = (/\/d\/([a-zA-Z0-9_-]{20,})/.exec(s) || [])[1] ||
+    (/^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : '');
+  if (!id) return null;
+  const gid = (/[#&?]gid=(\d+)/.exec(s) || [])[1];
+  return { id: id, gid: gid === undefined ? null : Number(gid) };
+}
+
+/** The formatter's spreadsheet, opened once a run, or null for hers. */
+function applicantsBook_() {
+  return cached_('applicantsBook', function () {
+    const link = parseSheetLink_(setting_('Applicants Spreadsheet Link', ''));
+    if (!link) return null;
+    try {
+      return { book: SpreadsheetApp.openById(link.id), gid: link.gid };
+    } catch (err) {
+      /* A link that cannot be opened is said out loud in the dialog and
+       * her own Applicants tab is read meanwhile, because a bad link in
+       * Settings must not stop her writing to anybody. */
+      return { book: null, gid: null, trouble: 'That applicants spreadsheet could ' +
+        'not be opened. Check the link in Settings under Applicants Spreadsheet ' +
+        'Link, and that you can open it yourself. (' + err.message + ')' };
+    }
   });
+}
+
+/**
+ * The tab the families for one letter are on.
+ *
+ * Named in Settings if she has named it, otherwise the tab whose own
+ * name says which division it is, otherwise the one the link points at.
+ */
+function applicantsTab_(key) {
+  const mine = applicantsBook_();
+  const home = function (trouble) {
+    return { sheet: sheet_(SHEETS.APPLICANTS), here: true, tab: SHEETS.APPLICANTS,
+      file: '', tabs: [], trouble: trouble || '' };
+  };
+  /* "mine" is always her own Applicants tab, whether or not the
+   * formatter's spreadsheet is in use: it is where a family the
+   * formatter cannot hold is written down. */
+  if (key === 'mine' || !mine) return home('');
+  if (!mine.book) return home(mine.trouble);
+  const tabs = mine.book.getSheets();
+  const names = tabs.map(function (t) { return t.getName(); });
+  let found = null;
+  const named = trim_(setting_('Applicants Tab ' + key, ''));
+  if (named) {
+    tabs.forEach(function (t) { if (norm_(t.getName()) === norm_(named)) found = t; });
+  }
+  if (!found) {
+    (APPLICANT_TAB_HINTS_[key] || []).forEach(function (re) {
+      if (found) return;
+      tabs.forEach(function (t) {
+        if (!found && re.test(norm_(t.getName()))) found = t;
+      });
+    });
+  }
+  /* One tab and one link: if the link points at a particular tab and
+   * nothing else matched, that is the one she meant. */
+  if (!found && mine.gid !== null) {
+    tabs.forEach(function (t) { if (t.getSheetId() === mine.gid) found = t; });
+  }
+  if (!found) {
+    /* Nothing on that spreadsheet looks like this division, so hers is
+     * read and the dialog says why rather than showing an empty list. */
+    return home('No tab on that spreadsheet looks like ' + key + '. It has: ' +
+      names.join(', ') + '. Put the right name in Settings under "Applicants Tab ' +
+      key + '", and meanwhile the Applicants tab here is being read.');
+  }
+  return { sheet: found, here: false, tab: found.getName(),
+    file: mine.book.getName(), tabs: names, trouble: '' };
+}
+
+/** A header, as plainly as it can be compared. */
+function headerKey_(h) {
+  return String(h == null ? '' : h).toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Which column holds what, worked out from the headers themselves.
+ *
+ * The student can be one column or a first and a last. Parents can be
+ * numbered (Parent 1), named by relation (Mother, Guardian), or the
+ * only ones there; their addresses are matched to them the same way.
+ */
+function applicantColumns_(headers) {
+  const keys = headers.map(headerKey_);
+  const at = function (test) {
+    for (let i = 0; i < keys.length; i++) { if (keys[i] && test(keys[i], i)) return i; }
+    return -1;
+  };
+  const isParent = function (k) { return /parent|guardian|mother|father|caregiver/.test(k); };
+  const out = { student: -1, first: -1, last: -1, grade: -1, sent: -1, parents: [] };
+
+  out.student = at(function (k) { return /(student|applicant|child)/.test(k) && /name/.test(k) &&
+    !isParent(k) && !/first|last|middle|nick|preferred/.test(k); });
+  if (out.student === -1) {
+    out.student = at(function (k) { return k === 'student' || k === 'applicant' ||
+      k === 'name' || k === 'child' || k === 'student name' || k === 'full name'; });
+  }
+  if (out.student === -1) {
+    out.first = at(function (k) { return /first/.test(k) && /name/.test(k) && !isParent(k); });
+    out.last = at(function (k) { return /last|surname|family name/.test(k) && !isParent(k); });
+  }
+
+  out.grade = at(function (k) { return /grade/.test(k) &&
+    /(apply|applying|entering|seeking|desired|to)/.test(k); });
+  if (out.grade === -1) out.grade = at(function (k) { return /grade|year|class of/.test(k); });
+
+  out.sent = at(function (k) { return /sent/.test(k) &&
+    /(scheduling|letter|email|mail)/.test(k); });
+
+  /* The parents. Numbered where they are numbered, and in the order
+   * they appear where they are not, so the first name column goes with
+   * the first address column. */
+  const slots = {};
+  const order = [];
+  keys.forEach(function (k, i) {
+    if (!k) return;
+    const email = /e ?mail|address/.test(k) && !/home address|street|mailing/.test(k);
+    if (!isParent(k) && !(email && /^e ?mail/.test(k))) return;
+    if (!isParent(k) && !email) return;
+    let slot = (/(\d)/.exec(k) || [])[1];
+    if (!slot) {
+      if (/mother|^mom/.test(k)) slot = 'mother';
+      else if (/father|^dad/.test(k)) slot = 'father';
+      else if (/second|other/.test(k)) slot = '2';
+      else if (/first|primary/.test(k)) slot = '1';
+      else slot = email ? 'email' : 'name';
+    }
+    if (!slots[slot]) { slots[slot] = { name: -1, email: -1, at: i }; order.push(slot); }
+    if (email) { if (slots[slot].email === -1) slots[slot].email = i; }
+    else if (slots[slot].name === -1) slots[slot].name = i;
+  });
+  /* "Parent Name" and "Parent Email" with no number are one parent, not
+   * two: they land in the "name" and "email" buckets and are joined. */
+  if (slots.name && slots.email && slots.name.email === -1 && slots.email.name === -1) {
+    slots.name.email = slots.email.email;
+    delete slots.email;
+    order.splice(order.indexOf('email'), 1);
+  }
+  /* In the order the columns sit in, which is the order she reads
+   * them: the first parent on the sheet is the first parent here,
+   * numbered or not. */
+  order.sort(function (a, b) { return slots[a].at - slots[b].at; }).forEach(function (s) {
+    if (out.parents.length < 2) out.parents.push(slots[s]);
+  });
+  return out;
+}
+
+/**
+ * The column a letter's date is written into, made if the tab has none.
+ *
+ * Her own sheet always has one. A tab of the formatter's gets one added
+ * at the end the first time she writes to somebody on it.
+ */
+function applicantSentColumn_(family) {
+  if (family.cols.sent !== -1) return family.cols.sent;
+  const s = family.sheet;
+  const at = Math.max(s.getLastColumn(), 1) + 1;
+  s.getRange(1, at).setValue('Scheduling Email Sent');
+  family.cols.sent = at - 1;
+  return at - 1;
+}
+
+/** What the dialog shows about where it is reading from. */
+function applicantSourceNote_(key) {
+  const where = applicantsTab_(key);
+  const read = applicantsRead_(key);
+  const cols = read.cols;
+  const name = function (i) { return i === -1 ? '' : String(read.headers[i]); };
+  const parents = cols.parents.map(function (p) {
+    return [name(p.name), name(p.email)].filter(Boolean).join(' + ');
+  }).filter(Boolean);
+  return {
+    here: where.here,
+    trouble: where.trouble || '',
+    file: where.file,
+    tab: where.tab,
+    rows: read.rows.length,
+    student: cols.student !== -1 ? name(cols.student) :
+      [name(cols.first), name(cols.last)].filter(Boolean).join(' + '),
+    grade: name(cols.grade),
+    parents: parents,
+    sent: name(cols.sent),
+    headers: read.headers.filter(function (h) { return trim_(h) !== ''; })
+  };
+}
+
+/** The rows of the tab for one letter, with the headers worked out. */
+function applicantsRead_(key) {
+  return cached_('applicants:' + key, function () {
+    const where = applicantsTab_(key);
+    const s = where.sheet;
+    const last = s.getLastRow();
+    const wide = Math.max(s.getLastColumn(), 1);
+    const all = last < 1 ? [[]] : s.getRange(1, 1, last, wide).getValues();
+    const headers = (all[0] || []).map(function (h) { return trim_(h); });
+    return {
+      where: where, sheet: s, headers: headers, cols: applicantColumns_(headers),
+      rows: all.slice(1)
+    };
+  });
+}
+
+/**
+ * Every family a letter could go to for one division.
+ *
+ * Two places, read as one list: the tab on the formatter's spreadsheet
+ * for that division, which is where the names come from so she does
+ * not type them, and her own Applicants tab, which is where anything
+ * the formatter cannot hold ends up. A student on both is listed once,
+ * and the one that can actually be written to wins.
+ */
+function schedulingFamilies_(key) {
+  const letter = schedulingLetter_(key);
+  const out = [];
+  const seen = {};
+  const take = function (read, tag) {
+    const cols = read.cols;
+    read.rows.forEach(function (r, i) {
+      const name = cols.student !== -1 ? trim_(r[cols.student]) :
+        [cols.first === -1 ? '' : trim_(r[cols.first]),
+          cols.last === -1 ? '' : trim_(r[cols.last])].filter(Boolean).join(' ');
+      if (!name) return;
+      const names = [];
+      const emails = [];
+      cols.parents.forEach(function (p) {
+        if (p.name !== -1 && trim_(r[p.name])) names.push(trim_(r[p.name]));
+        if (p.email !== -1 && trim_(r[p.email])) emails.push(trim_(r[p.email]));
+      });
+      const grade = cols.grade === -1 ? '' : trim_(r[cols.grade]);
+      const sent = cols.sent === -1 ? '' : trim_(r[cols.sent]);
+      const missing = [];
+      if (!names.length) missing.push('no parent name');
+      if (!emails.length) missing.push('no parent email');
+      const one = {
+        id: tag + (i + 2), row: i + 2, sheet: read.sheet, cols: cols,
+        mine: tag === 'm', student: name, first: firstNameOf_(name),
+        // "Jo Rivera and Alex Rivera". Whatever she typed is what it
+        // says, so a couple who go by one line can still be typed as one.
+        parent: names.join(' and '), emails: emails, email: emails.join(', '),
+        grade: grade, gradeNum: schedulingGrade_(grade), sent: sent,
+        ready: missing.length === 0, missing: missing.join(' and ')
+      };
+      const was = seen[norm_(name)];
+      if (was) {
+        /* The same child on both sheets. Whichever of the two can be
+         * written to is the one she wants; hers wins a tie, because it
+         * is the one she filled in herself. */
+        if (was.ready || !one.ready) return;
+        out[out.indexOf(was)] = one;
+        seen[norm_(name)] = one;
+        return;
+      }
+      seen[norm_(name)] = one;
+      out.push(one);
+    });
+  };
+  /* The list she is really working from has plain row numbers for
+   * ids; anything merged in beside it is marked, so the two cannot be
+   * taken for each other. */
+  const first = applicantsRead_(letter.key);
+  take(first, '');
+  if (!first.where.here) take(applicantsRead_('mine'), 'm');
   return out;
 }
 
@@ -7919,7 +8184,7 @@ function sendSchedulingEmails(ids, test, drafts, key, typed) {
   (ids || []).forEach(function (id) { want[String(id)] = true; });
   /* Hers off the sheet, and the ones she typed into the dialog, which
    * are the same thing to everything below here. */
-  const chosen = schedulingFamilies_().concat(schedulingTypedAll_(typed))
+  const chosen = schedulingFamilies_(key).concat(schedulingTypedAll_(typed))
     .filter(function (f) { return want[f.id]; });
   if (!chosen.length) throw new Error('Tick at least one family.');
 
@@ -7960,18 +8225,15 @@ function sendSchedulingEmails(ids, test, drafts, key, typed) {
    * her Drafts and she needs to see which ones are, but it has not
    * reached anybody and must not read as though it had. */
   if (drafts || !test) {
-    const N = SHEETS.APPLICANTS;
-    const s = sheet_(N);
-    const col = optionalCol_(N, 'Scheduling Email Sent');
-    if (col !== -1) {
-      const stamp = (drafts ? 'drafted ' : '') + dateKey_(new Date()) +
-        ' (' + schedulingLetter_(key).key + ')';
-      /* A family she typed in has no row, so there is nothing to mark
-       * and the dialog says as much. */
-      sent.forEach(function (f) {
-        if (f.row) s.getRange(f.row, col + 1).setValue(stamp);
-      });
-    }
+    const stamp = (drafts ? 'drafted ' : '') + dateKey_(new Date()) +
+      ' (' + schedulingLetter_(key).key + ')';
+    /* Each one is marked on the sheet it came off, hers or the
+     * formatter's. A family she typed in has no row at all, so there is
+     * nothing to mark and the dialog says as much. */
+    sent.forEach(function (f) {
+      if (!f.row || !f.sheet) return;
+      f.sheet.getRange(f.row, applicantSentColumn_(f) + 1).setValue(stamp);
+    });
     clearReadCache_();
   }
 
@@ -8032,10 +8294,54 @@ function schedulingTypedAll_(typed) {
  * not, and if she wants the row anyway the dialog writes it for her, so
  * the record and the date it was written are there as always.
  */
-function api_schedulingAddToSheet(fields) {
+/**
+ * A family she has typed in, written down.
+ *
+ * Where the formatter's tab already has that child and has somewhere to
+ * put a parent, the parents go in beside them, which is where she would
+ * have typed them. Anywhere else, and for a child the formatter does
+ * not have, the whole family goes on her own Applicants tab. Either
+ * way she types it once.
+ */
+function api_schedulingAddToSheet(fields, key) {
   const f = fields || {};
   const name = trim_(f.student);
   if (!name) throw new Error('Type the student\'s name first.');
+  const letter = schedulingLetter_(key);
+  const from = applicantsRead_(letter.key);
+  if (!from.where.here) {
+    const read = from;
+    const cols = read.cols;
+    const slots = cols.parents.filter(function (p) {
+      return p.name !== -1 || p.email !== -1;
+    });
+    if (slots.length) {
+      let at = -1;
+      read.rows.forEach(function (r, i) {
+        if (at !== -1) return;
+        const who = cols.student !== -1 ? trim_(r[cols.student]) :
+          [cols.first === -1 ? '' : trim_(r[cols.first]),
+            cols.last === -1 ? '' : trim_(r[cols.last])].filter(Boolean).join(' ');
+        if (norm_(who) === norm_(name)) at = i + 2;
+      });
+      if (at !== -1) {
+        const pairs = [[f.parent1, f.email1], [f.parent2, f.email2]];
+        pairs.forEach(function (pair, k) {
+          const slot = slots[k];
+          if (!slot) return;
+          if (slot.name !== -1 && trim_(pair[0])) {
+            read.sheet.getRange(at, slot.name + 1).setValue(trim_(pair[0]));
+          }
+          if (slot.email !== -1 && trim_(pair[1])) {
+            read.sheet.getRange(at, slot.email + 1).setValue(trim_(pair[1]));
+          }
+        });
+        clearReadCache_();
+        return { row: at, id: String(at), student: name,
+          where: read.where.tab, onFormatter: true };
+      }
+    }
+  }
   const N = SHEETS.APPLICANTS;
   const s = sheet_(N);
   const row = blankRow_(N);
@@ -8052,30 +8358,63 @@ function api_schedulingAddToSheet(fields) {
   const at = Math.max(s.getLastRow(), 1) + 1;
   s.getRange(at, 1, 1, Math.max(s.getLastColumn(), HEADERS[N].length)).setValues([row]);
   clearReadCache_();
-  return { row: at, id: String(at), student: name };
+  return { row: at, id: (from.where.here ? '' : 'm') + at, student: name,
+    where: N, onFormatter: false };
 }
 
-function api_schedulingFamilies() {
+/**
+ * The spreadsheet the names are read from, changed from the dialog.
+ *
+ * A blank goes back to her own Applicants tab. The link is tried before
+ * it is saved, so a wrong one says so there and then rather than
+ * breaking the next thing she does.
+ */
+function api_schedulingSetSource(link) {
+  const want = trim_(link);
+  if (want && !parseSheetLink_(want)) {
+    throw new Error('That does not look like a Google Sheets link.');
+  }
+  setSetting_('Applicants Spreadsheet Link', want);
+  clearReadCache_();
+  if (!want) return { link: '', file: '' };
+  const book = applicantsBook_();
+  return { link: want, file: book ? book.book.getName() : '' };
+}
+
+function api_schedulingFamilies(key) {
+  const letter = schedulingLetter_(key);
+  let source = null;
+  let trouble = '';
+  try {
+    source = applicantSourceNote_(letter.key);
+    trouble = source.trouble || '';
+  } catch (err) {
+    trouble = err.message;
+  }
   return {
+    source: source,
+    trouble: trouble,
+    link: setting_('Applicants Spreadsheet Link', ''),
+    key: letter.key,
     /* The grades each letter is for come across as well as its name:
      * the dialog ticks the families in the band she has chosen, and
      * cannot do it without them. */
     letters: SCHEDULING_LETTERS_.map(function (l) {
       return { key: String(l.key), label: String(l.label), lo: l.lo, hi: l.hi };
     }),
-    families: schedulingFamilies_().map(function (f) {
+    families: schedulingFamilies_(letter.key).map(function (f) {
       return {
         id: String(f.id), student: String(f.student), first: String(f.first),
         parent: String(f.parent), email: String(f.email), sent: String(f.sent),
         grade: String(f.grade), gradeNum: f.gradeNum === null ? '' : String(f.gradeNum),
-        ready: !!f.ready, missing: String(f.missing)
+        ready: !!f.ready, missing: String(f.missing), mine: !!f.mine
       };
     })
   };
 }
 
 function api_schedulingPreview(id, key, typed) {
-  const all = schedulingFamilies_().concat(schedulingTypedAll_(typed));
+  const all = schedulingFamilies_(key).concat(schedulingTypedAll_(typed));
   const one = all.filter(function (f) { return f.id === String(id); })[0];
   if (!one) throw new Error('That family is not on the sheet any more.');
   return {
@@ -10395,6 +10734,15 @@ function showSchedulingDialog() {
     'send them yourself.</p>' +
     '<label for="div">Which grades you are scheduling</label>' +
     '<select id="div" onchange="divChanged()"></select>' +
+    '<div id="src" class="muted" style="margin-top:6px;"></div>' +
+    '<div id="srcbox" style="display:none;margin-top:6px;">' +
+    '<input type="text" id="link" placeholder="Paste the spreadsheet link" ' +
+    'style="width:100%;box-sizing:border-box;font:inherit;padding:6px;' +
+    'border:1px solid #bbb;border-radius:4px;">' +
+    '<div style="margin-top:6px;"><button onclick="useLink()">Read from this one</button>' +
+    '<button class="ghost" onclick="hideLink()">Leave it</button></div>' +
+    '<p class="sub" style="margin:6px 0 0;">Empty it and press the button to go back to ' +
+    'the Applicants tab in this spreadsheet.</p></div>' +
 
     '<div class="byhand">' +
     '<label style="margin-top:0;">Type a family in</label>' +
@@ -10425,7 +10773,33 @@ function showSchedulingDialog() {
     'function fail(e){document.getElementById("out").innerHTML=' +
     '"<div class=\'warn\'><b>"+esc(e.message)+"</b></div>";}' +
     'function load(){google.script.run.withSuccessHandler(got).withFailureHandler(fail)' +
-    '.api_schedulingFamilies();}' +
+    '.api_schedulingFamilies(divKey());}' +
+    /* Where the names came from, and which column it read as what, so
+     * a wrong guess is something she can see rather than wonder about. */
+    'function source(d){var box=document.getElementById("src");' +
+    'var change=" <a onclick=\'showLink()\'>change</a>";' +
+    'if(d.trouble){box.innerHTML="<div class=\'warn\'><b>"+esc(d.trouble)+"</b></div>"+' +
+    'change;return;}' +
+    'var s=d.source||{};' +
+    'if(s.here){box.innerHTML="Read off the <b>Applicants</b> tab in this spreadsheet."+' +
+    'change;return;}' +
+    'var h="Read off <b>"+esc(s.tab)+"</b> in "+esc(s.file)+": "+s.rows+" row(s), ' +
+    'name from <b>"+esc(s.student||"nothing")+"</b>";' +
+    'if(s.grade){h+=", grade from <b>"+esc(s.grade)+"</b>";}' +
+    'h+=", parents from <b>"+esc((s.parents||[]).join("; ")||"nothing on that tab")+' +
+    '"</b>."+change;' +
+    'if(!s.student||!(s.parents||[]).length){' +
+    'h+="<div class=\'warn\'>"+(s.student?"":"<b>No column on that tab looks like the ' +
+    'student\'s name.</b> ")+((s.parents||[]).length?"":"<b>No parent columns on that ' +
+    'tab.</b> Type the parents in below and they will be remembered. ")+' +
+    '"The columns it can see are: "+esc((s.headers||[]).join(", "))+"</div>";}' +
+    'box.innerHTML=h;}' +
+    'function showLink(){document.getElementById("srcbox").style.display="block";' +
+    'document.getElementById("link").value=window.__link||"";}' +
+    'function hideLink(){document.getElementById("srcbox").style.display="none";}' +
+    'function useLink(){google.script.run.withSuccessHandler(function(){' +
+    'hideLink();load();}).withFailureHandler(fail)' +
+    '.api_schedulingSetSource(document.getElementById("link").value);}' +
     'window.__typed=[];' +
     'function val(id){return document.getElementById(id).value;}' +
     /* The families she has typed in, in the shape the list draws. They
@@ -10449,28 +10823,46 @@ function showSchedulingDialog() {
     'document.getElementById("out").innerHTML="";' +
     'if(document.getElementById("tkeep").checked){' +
     'google.script.run.withSuccessHandler(function(r){clearFam();' +
-    'document.getElementById("added").innerHTML=" "+esc(r.student)+' +
-    '" is on the Applicants sheet, row "+r.row+".";load();})' +
-    '.withFailureHandler(fail).api_schedulingAddToSheet(f);return;}' +
+    'document.getElementById("added").innerHTML=" "+esc(r.student)+" is written down on ' +
+    '"+esc(r.where)+(r.onFormatter?", beside the name that was already there.":".");' +
+    'load();})' +
+    '.withFailureHandler(fail).api_schedulingAddToSheet(f,divKey());return;}' +
     'window.__typed.push(f);clearFam();' +
     'document.getElementById("added").innerHTML=" Added to the list below only.";' +
     'show(window.__fam||[]);}' +
     'function clearFam(){["ts","tg","tp1","te1","tp2","te2"].forEach(function(id){' +
     'document.getElementById(id).value="";});}' +
+    /* The child is already on the sheet and only the parents are
+     * missing, which is every K and Pre-K family: the boxes are filled
+     * in with what is known so she types the parents and nothing else. */
+    'function fillIn(student,grade){document.getElementById("ts").value=student;' +
+    'document.getElementById("tg").value=grade||"";' +
+    'document.getElementById("tp1").focus();' +
+    'document.getElementById("added").innerHTML=" Type "+esc(student)+"\'s parents ' +
+    'above and press Add this family.";}' +
     'function dropFam(i){window.__typed.splice(i,1);' +
     'document.getElementById("added").innerHTML="";show(window.__fam||[]);}' +
     'function divKey(){return document.getElementById("div").value;}' +
-    'function got(d){window.__bands={};' +
+    'function got(d){window.__bands={};window.__link=d.link||"";source(d);' +
     'd.letters.forEach(function(l){window.__bands[l.key]=l;});' +
     'var sel=document.getElementById("div");' +
     'if(!sel.options.length){d.letters.forEach(function(l){' +
     'var o=document.createElement("option");o.value=l.key;o.text=l.label;sel.add(o);});}' +
     'show(d.families);}' +
+    /* Each division is its own tab on the formatter's spreadsheet, so
+     * changing it reads that tab rather than filtering what is here. */
     'function divChanged(){armed=0;document.getElementById("out").innerHTML="";' +
-    'if(window.__fam){show(window.__fam);}}' +
+    'document.getElementById("who").innerHTML="<p class=\'muted\'>Reading...</p>";' +
+    'load();}' +
 
     'function show(list){window.__fam=list;' +
-    'var typed=typedRows();var all=list.concat(typed);' +
+    'var typed=typedRows();' +
+    /* A family she typed in who is on the sheet as well is the same
+     * child twice: the typed one, which has their parents, stands in
+     * for the row that has not. */
+    'var mine={};typed.forEach(function(t){mine[t.student.toLowerCase()]=1;});' +
+    'var all=list.filter(function(f){return !mine[(f.student||"").toLowerCase()];})' +
+    '.concat(typed);' +
     'if(!all.length){document.getElementById("who").innerHTML=' +
     '"<div class=\'warn\'><b>Nobody on the Applicants sheet yet.</b> Type a family in ' +
     'above and they will appear here.</div>";return;}' +
@@ -10498,6 +10890,8 @@ function showSchedulingDialog() {
     'if(f.sent){h+="<span class=\'done\'> written to "+esc(f.sent)+"</span>";}' +
     'if(f.typed){h+="<span class=\'muted\'> typed in</span> ' +
     '<a onclick=\'dropFam("+Number(f.id.slice(1)-1)+")\'>take off</a>";}' +
+    'else if(!f.ready){h+=" <a onclick=\'fillIn("+esc(JSON.stringify(f.student))+","+' +
+    'esc(JSON.stringify(f.grade||""))+")\'>add their parents</a>";}' +
     'h+="</span></label>";});' +
     'h+="</div>";' +
     'if(gaps){h+="<div class=\'warn\'><b>"+gaps+" family/families cannot be written to ' +

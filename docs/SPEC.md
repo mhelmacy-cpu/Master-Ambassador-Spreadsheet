@@ -911,8 +911,49 @@ come through: call me and we will book the parent interview and the
 student assessment. One letter per family, so each is addressed to the
 parents by name and names the child.
 
-It reads its own sheet, **Applicants**, which she fills, **or she types
-the family straight into the dialog** and fills nothing at all.
+### Where the names come from
+
+The spreadsheet the **application data formatter** fills, so the names
+are never typed twice. Its link is on the Settings sheet as **Applicants
+Spreadsheet Link**, and the dialog can be pointed somewhere else, or
+back to this spreadsheet, without touching Settings.
+
+That spreadsheet has a tab per division, and the script matches each one
+by its own name: a tab saying 5 and 8 (or "middle") for the middle
+school letter, 1 and 4 (or "lower") for the lower school, and "Pre-K",
+"K" or "kindergarten" for the youngest. A tab named something it would
+not guess can be named in Settings under **Applicants Tab 5-8**,
+**Applicants Tab 1-4** or **Applicants Tab K/Pre-K**.
+
+**The columns are matched by what their headers say**, not by position
+and not by a list in the script, so "Applicant Name" and "Student Name"
+both work, a first name and a last name in two columns are read as one
+child, and parents are found whether they are numbered, called Mother
+and Father, or the only ones there. The dialog prints what it decided:
+"Read off Applications 5th-8th in Application Data 2027-28: 3 row(s),
+name from Applicant Name, grade from Grade Applying To, parents from
+Parent 1 Name + Parent 1 Email". A guess that is wrong is something she
+can see rather than something that quietly writes to nobody.
+
+Where a column is missing it says so and lists the headers it can see.
+A link that will not open, or a division with no tab that matches, says
+that too and reads the Applicants tab here meanwhile: a wrong line in
+Settings never leaves her unable to write to anybody.
+
+**The K and Pre-K tab has no parents on it**, and cannot have. Those
+children are still listed, marked "no parent name and no parent email",
+with "add their parents" beside them, which fills the type-in boxes with
+the child's name and grade so only the parents are left to type. Typed
+parents go beside the child on the formatter's tab where it has columns
+for them, and onto the Applicants tab here where it does not. Either
+way, a child is listed once: the entry that can be written to is the one
+she sees.
+
+The date a letter went out is written back onto the tab the family came
+off, and a tab with no column for it gets one added at the end.
+
+It also reads its own sheet, **Applicants**, which she fills, **or she
+types the family straight into the dialog** and fills nothing at all.
 
 ### Typing a family in
 
