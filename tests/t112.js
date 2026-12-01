@@ -1,0 +1,133 @@
+// Process and Schedule: the small script that lives in the
+// applications spreadsheet rather than the ambassador one.
+//
+// It is built out of the same two files by tools/make_process.py, so
+// what is checked here is that the build runs on its own, reads the
+// processed tabs it finds beside it, and adds nothing to that
+// spreadsheet that she did not ask for.
+const fs=require('fs'); const {makeMock}=require(__dirname+'/mock.js');
+const m=makeMock();
+const G=s=>s.replace(/^(?:const|var|let)\s+(\w+)\s*=/gm,'global.$1 =').replace(/^function\s+(\w+)\s*\(/gm,'global.$1 = function $1(');
+const built=fs.readFileSync('build/Process.gs','utf8');
+eval(G(built));
+const ok=(c,msg)=>{ if(!c) throw new Error('FAIL: '+msg); console.log('  ok: '+msg); };
+
+console.log('it stands on its own');
+ok(!/function (staffTuesday|buildRouteSheets|sendTeacherEmails|enableReminders)\b/
+   .test(built),'none of the tour script came with it');
+ok(/function showBasicInfoDialog/.test(built)&&/function showSchedulingDialog/.test(built),
+   'the two dialogs are both there');
+ok(built.length<200000,'and it is '+Math.round(built.length/1024)+' KB, not 500');
+ok(!/[^\x00-\x7E]/.test(built),'plain ASCII, so it survives the paste');
+
+// Her applications spreadsheet: the processed tabs, and nothing else.
+const ss=m.ss;
+const put=(tab,rows)=>{
+  const s=ss.insertSheet(tab);
+  const wide=Math.max.apply(null,rows.map(r=>r.length));
+  s.getRange(1,1,rows.length,wide).setValues(rows.map(r=>{
+    const out=r.slice(); while(out.length<wide) out.push(''); return out; }));
+  return s;
+};
+put('Applications 5th-8th',[
+  ['Applicant Name','Grade Applying To','Parent 1 Name','Parent 1 Preferred Name',
+   'Parent 1 Email'],
+  ['Charles (Charlie) Bergman','6','Gina Bergman','','gina@example.com'],
+  ['Francesca Walsh','7','Janine Walsh','Janine','janine@example.com']]);
+const pk=put('Pre-K and K',[
+  ['Student Name','Grade','Date of Birth'],
+  ['Sam Ferris','Pre-K','2022-04-01']]);
+clearReadCache_();
+
+console.log('\nthe menu is its own');
+global.__menus.length=0;
+onOpen();
+const items=[];
+global.__menus.forEach(menu=>(menu.items||[]).forEach(i=>items.push(i.label)));
+ok(global.__menus[0].title==='Process and Schedule','called "'+global.__menus[0].title+'"');
+ok(items.join(' | ')==='Basic Info Sheets... | Scheduling Emails... | Make a Settings Tab',
+   'with: '+items.join(', '));
+
+console.log('\nit reads the tabs it finds beside it, with no link to anywhere');
+ok(setting_('Applicants Spreadsheet Link','')==='',
+   'no spreadsheet link is set, and none is needed');
+const ms=api_schedulingFamilies('5-8');
+ok(ms.source.tab==='Applications 5th-8th','5-8 comes off "'+ms.source.tab+'"');
+ok(ms.families.length===2,'both families: '+ms.families.map(f=>f.student).join(', '));
+ok(ms.families[0].student==='Charlie Bergman',
+   'the name he goes by: '+ms.families[0].student);
+ok(ms.families[0].email==='gina@example.com','written to '+ms.families[0].email);
+const k=api_schedulingFamilies('K/Pre-K');
+ok(k.source.tab==='Pre-K and K'&&k.families.length===1,
+   'and Pre-K off "'+k.source.tab+'"');
+
+console.log('\nand nothing is added to her spreadsheet behind her back');
+const tabsNow=ss.getSheets().map(s=>s.getName());
+ok(tabsNow.join(' | ')==='Applications 5th-8th | Pre-K and K',
+   'the tabs are still just hers: '+tabsNow.join(', '));
+ok(setting_('Tour Start Time','')==='8:30',
+   'the settings answer from their defaults: Tour Start Time is '+
+   setting_('Tour Start Time',''));
+ok(api_basicInfoSetup().lines.length===7,
+   'the basic info lines are there too, all '+api_basicInfoSetup().lines.length+' of them');
+ok(ss.getSheets().length===2,'and still no Settings tab');
+
+console.log('\nthe letters go out and are marked where the children are');
+global.__drafts.length=0;
+const did=sendSchedulingEmails([ms.families[0].id,ms.families[1].id],false,true,'5-8',[]);
+clearReadCache_();
+ok(did.sent===2&&global.__drafts.length===2,'two drafts');
+const first=global.__drafts[0];
+const said=String(first.htmlBody||first.body||'').replace(/<[^>]*>/g,' ');
+ok(/Dear Gina Bergman,/.test(said),'addressed to the parent by name');
+ok(/Charlie's application/.test(said),'about Charlie, not Charles');
+const tab=ss.getSheetByName('Applications 5th-8th');
+const head=tab.getRange(1,1,1,tab.getLastColumn()).getValues()[0];
+ok(head.indexOf('Scheduling Email Sent')!==-1,
+   'and the tab now carries: '+head.join(' | '));
+ok(ss.getSheets().length===2,'still two tabs');
+
+console.log('\nparents for a Pre-K child go onto the Pre-K tab');
+const made=api_schedulingAddToSheet({student:'Sam Ferris',grade:'Pre-K',
+  parent1:'Dee Ferris',email1:'dee@example.com'},'K/Pre-K');
+clearReadCache_();
+ok(made.onFormatter===true&&made.where==='Pre-K and K','written onto '+made.where);
+const khead=pk.getRange(1,1,1,pk.getLastColumn()).getValues()[0];
+ok(khead.indexOf('Parent 1 Name')===3&&khead.indexOf('Parent 1 Email')===4,
+   'in columns made for them: '+khead.join(' | '));
+ok(String(pk.getRange(2,4).getValue())==='Dee Ferris','with Dee beside Sam');
+ok(ss.getSheets().length===2,'and no tab of its own, still');
+const k2=api_schedulingFamilies('K/Pre-K').families[0];
+ok(k2.ready&&k2.email==='dee@example.com','Sam can be written to now');
+
+console.log('\na child pasted in who is not on the tab yet joins it');
+const added=api_schedulingAddMany(
+  'Okafor, Nina\t6\tPS 29\tK-5\tAda Okafor\tAda\tada@example.com','5-8');
+clearReadCache_();
+ok(added.added===1&&added.done[0].onFormatter,'added to '+added.done[0].where);
+const rows=tab.getRange(1,1,tab.getLastRow(),tab.getLastColumn()).getValues();
+ok(rows.length===4&&String(rows[3][0])==='Nina Okafor',
+   'as a row on the end: '+rows[3].slice(0,3).join(' / '));
+ok(ss.getSheets().length===2,'and the spreadsheet still has two tabs');
+
+console.log('\nthe Settings tab is hers to ask for');
+setUpProcessAndSchedule();
+clearReadCache_();
+ok(ss.getSheets().length===3&&!!ss.getSheetByName(SHEETS.SETTINGS),
+   'now there are three: '+ss.getSheets().map(s=>s.getName()).join(', '));
+ok(setting_('Sender Display Name','')==='LREI Admissions',
+   'and the letters come from "'+setting_('Sender Display Name','')+'", not the tours');
+ok(global.__alerts.length===1&&/Settings tab has been added/.test(global.__alerts[0]),
+   'she is told what happened: "'+global.__alerts[0]+'"');
+
+console.log('\nthe basic info sheets came along too');
+global.__dialogs.length=0;
+showBasicInfoDialog();
+const html=String(global.__dialogs[0].html||'');
+ok(/Drop the PDF here/.test(html)&&/pdf-lib/.test(html),'the dialog works here as well');
+global.__dialogs.length=0;
+showSchedulingDialog();
+ok(/Type a family in/.test(String(global.__dialogs[0].html||'')),
+   'and so does the scheduling one');
+
+console.log('\nshe pastes one file into the applications sheet and that is the whole of it.');

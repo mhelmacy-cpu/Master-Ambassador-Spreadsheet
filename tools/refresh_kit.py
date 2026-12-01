@@ -10,7 +10,7 @@ left exactly as it is.
 import re, html, io, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = {'f0': 'build/Data.gs', 'f1': 'build/App.gs'}
+FILES = {'f0': 'build/Data.gs', 'f1': 'build/App.gs', 'f2': 'build/Process.gs'}
 
 kit = sys.argv[1] if len(sys.argv) > 1 else None
 if not kit or not os.path.exists(kit):
@@ -19,7 +19,11 @@ if not kit or not os.path.exists(kit):
 page = io.open(kit, encoding='utf-8').read()
 total = 0
 
-for pid, path in FILES.items():
+for pid, path in sorted(FILES.items()):
+    # A page from before a file existed simply has no block for it.
+    if ('<pre id="%s"' % pid) not in page:
+        print('%-14s not on this page' % path)
+        continue
     src = io.open(os.path.join(ROOT, path), encoding='utf-8').read()
     # Plain ASCII only: anything else corrupts on the way through a paste.
     if any(ord(c) > 126 for c in src):

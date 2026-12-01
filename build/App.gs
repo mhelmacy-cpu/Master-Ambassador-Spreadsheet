@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 c';
+var BUILD_ = '2026-12-01 d';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -2833,8 +2833,20 @@ function gradeList_(raw) {
     .filter(function (slot) { return slot.length > 0; });
 }
 
-/** A setting's value as it really is, Date and all. */
+/**
+ * A setting's value as it really is, Date and all.
+ *
+ * A spreadsheet with no Settings tab is answered from the defaults
+ * rather than having one made for it: the smaller script that only
+ * processes applicants and schedules them should not be adding tabs to
+ * the sheet she keeps her applications on.
+ */
 function settingRaw_(key) {
+  if (!ss_().getSheetByName(SHEETS.SETTINGS)) {
+    let found = '';
+    DEFAULT_SETTINGS.forEach(function (d) { if (d[0] === key) found = d[1]; });
+    return found;
+  }
   const data = rows_(SHEETS.SETTINGS);
   for (let i = 0; i < data.length; i++) {
     if (trim_(data[i][0]) === key) return data[i][1];
@@ -7897,6 +7909,9 @@ function applicantsBook_() {
   return cached_('applicantsBook', function () {
     const link = parseSheetLink_(setting_('Applicants Spreadsheet Link', ''));
     if (!link) return null;
+    /* A link to the spreadsheet this is running in is not a link
+     * anywhere: the tabs are right here. */
+    try { if (link.id === ss_().getId()) return null; } catch (err) { /* headless */ }
     try {
       return { book: SpreadsheetApp.openById(link.id), gid: link.gid };
     } catch (err) {
@@ -7925,9 +7940,15 @@ function applicantsTab_(key) {
   /* "mine" is always her own Applicants tab, whether or not the
    * formatter's spreadsheet is in use: it is where a family the
    * formatter cannot hold is written down. */
-  if (key === 'mine' || !mine) return home('');
-  if (!mine.book) return home(mine.trouble);
-  const tabs = mine.book.getSheets();
+  if (key === 'mine') return home('');
+
+  if (mine && !mine.book) return home(mine.trouble);
+  /* With no link at all, the spreadsheet this is running in is the one
+   * to look at: in the formatter's own spreadsheet the division tabs
+   * are right here, and in hers there are none and the Applicants tab
+   * is read as it always was. */
+  const book = mine ? mine.book : ss_();
+  const tabs = book.getSheets();
   const names = tabs.map(function (t) { return t.getName(); });
   let found = null;
   const named = trim_(setting_('Applicants Tab ' + key, ''));
@@ -7944,18 +7965,19 @@ function applicantsTab_(key) {
   }
   /* One tab and one link: if the link points at a particular tab and
    * nothing else matched, that is the one she meant. */
-  if (!found && mine.gid !== null) {
+  if (!found && mine && mine.gid !== null) {
     tabs.forEach(function (t) { if (t.getSheetId() === mine.gid) found = t; });
   }
   if (!found) {
-    /* Nothing on that spreadsheet looks like this division, so hers is
-     * read and the dialog says why rather than showing an empty list. */
-    return home('No tab on that spreadsheet looks like ' + key + '. It has: ' +
+    /* Nothing looks like this division. With a link that is worth
+     * saying out loud; without one there was never a division tab to
+     * find, and the Applicants tab is simply where they are. */
+    return home(mine ? 'No tab on that spreadsheet looks like ' + key + '. It has: ' +
       names.join(', ') + '. Put the right name in Settings under "Applicants Tab ' +
-      key + '", and meanwhile the Applicants tab here is being read.');
+      key + '", and meanwhile the Applicants tab here is being read.' : '');
   }
   return { sheet: found, here: false, tab: found.getName(),
-    file: mine.book.getName(), tabs: names, trouble: '' };
+    file: book.getName(), tabs: names, trouble: '' };
 }
 
 /**
@@ -8280,7 +8302,12 @@ function schedulingFamilies_(key) {
    * taken for each other. */
   const first = applicantsRead_(letter.key);
   take(first, '');
-  if (!first.where.here) take(applicantsRead_('mine'), 'm');
+  /* Where the families are read from somewhere else, hers are merged
+   * in beside them, but only if that tab is already there: a
+   * spreadsheet without one is a spreadsheet that does not want one. */
+  if (!first.where.here && ss_().getSheetByName(SHEETS.APPLICANTS)) {
+    take(applicantsRead_('mine'), 'm');
+  }
   return out;
 }
 
@@ -8425,13 +8452,41 @@ function schedulingTypedAll_(typed) {
  * the record and the date it was written are there as always.
  */
 /**
+ * Columns to put a parent in, made on that tab if it has none.
+ *
+ * The K and Pre-K tab comes over with no parents on it at all. Rather
+ * than keep those families somewhere else, the columns are added to the
+ * end of the tab the children are already on, the same way the date a
+ * letter went out is.
+ */
+function ensureParentColumns_(read, howMany) {
+  const have = read.cols.parents.filter(function (p) {
+    return p.name !== -1 || p.first !== -1 || p.pref !== -1 || p.email !== -1;
+  });
+  if (have.length >= howMany) return read.cols.parents;
+  const s = read.sheet;
+  let at = Math.max(s.getLastColumn(), read.headers.length);
+  for (let n = have.length; n < howMany; n++) {
+    const no = n + 1;
+    s.getRange(1, at + 1).setValue('Parent ' + no + ' Name');
+    s.getRange(1, at + 2).setValue('Parent ' + no + ' Email');
+    read.cols.parents.push({ name: at, pref: -1, first: -1, last: -1,
+      email: at + 1, at: at });
+    read.headers[at] = 'Parent ' + no + ' Name';
+    read.headers[at + 1] = 'Parent ' + no + ' Email';
+    at += 2;
+  }
+  return read.cols.parents;
+}
+
+/**
  * A family she has typed in, written down.
  *
- * Where the formatter's tab already has that child and has somewhere to
- * put a parent, the parents go in beside them, which is where she would
- * have typed them. Anywhere else, and for a child the formatter does
- * not have, the whole family goes on her own Applicants tab. Either
- * way she types it once.
+ * It goes onto the tab the children are read from: beside that child
+ * where the tab has them, in a new row where it does not, and in
+ * columns made for the purpose where the tab has nowhere to put a
+ * parent at all. Only a spreadsheet with no such tab, which is her own
+ * with no link set, falls back to the Applicants tab.
  */
 function api_schedulingAddToSheet(fields, key) {
   const f = fields || {};
@@ -8442,9 +8497,8 @@ function api_schedulingAddToSheet(fields, key) {
   if (!from.where.here) {
     const read = from;
     const cols = read.cols;
-    const slots = cols.parents.filter(function (p) {
-      return p.name !== -1 || p.email !== -1;
-    });
+    const wanted = (trim_(f.parent2) || trim_(f.email2)) ? 2 : 1;
+    const slots = ensureParentColumns_(read, wanted);
     if (slots.length) {
       let at = -1;
       read.rows.forEach(function (r, i) {
@@ -8452,6 +8506,28 @@ function api_schedulingAddToSheet(fields, key) {
         const them = applicantNamesOf_(r, cols).map(norm_);
         if (them.indexOf(norm_(name)) !== -1) at = i + 2;
       });
+      if (at === -1) {
+        /* A child the processed tab does not have yet goes on the end
+         * of it, in its own columns, rather than into a tab of her
+         * own: everything about an applicant stays in one place. */
+        at = Math.max(read.sheet.getLastRow(), 1) + 1;
+        const line = [];
+        const put = function (col, value) {
+          if (col !== -1 && trim_(value)) line[col] = trim_(value);
+        };
+        if (cols.name !== -1) {
+          put(cols.name, name);
+        } else {
+          const bits = name.split(/\s+/);
+          put(cols.first !== -1 ? cols.first : cols.pref, bits[0]);
+          put(cols.last, bits.slice(1).join(' '));
+        }
+        put(cols.grade, f.grade);
+        const wide = Math.max(read.sheet.getLastColumn(), line.length, 1);
+        for (let k = 0; k < wide; k++) { if (line[k] === undefined) line[k] = ''; }
+        read.sheet.getRange(at, 1, 1, wide).setValues([line.slice(0, wide)]);
+        read.rows[at - 2] = line;
+      }
       if (at !== -1) {
         const line = read.rows[at - 2] || [];
         /* Where there is room. A parent already on that row stays

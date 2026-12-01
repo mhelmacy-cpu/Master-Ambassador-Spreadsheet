@@ -116,20 +116,32 @@ ok(k.families[0].gradeNum==='-1'||k.families[0].gradeNum==='0',
 const kput=api_schedulingAddToSheet({student:'Sam Ferris',grade:'Pre-K',
   parent1:'Dee Ferris',email1:'dee@example.com'},'K/Pre-K');
 clearReadCache_();
-ok(kput.onFormatter===false&&kput.where===SHEETS.APPLICANTS,
-   'so Sam goes on her own '+kput.where+' tab instead');
-ok(kput.id.charAt(0)==='m','with an id of its own: '+kput.id);
+/* No tab of her own is made for them: the columns are added to the tab
+ * the children are already on. */
+ok(kput.onFormatter===true&&kput.where==='Pre-K and K',
+   'so the columns are made on '+kput.where+' itself');
+ok(rows_(SHEETS.APPLICANTS).filter(r=>trim_(r[col_(SHEETS.APPLICANTS,'Student Name')]))
+   .length===0,'and nothing was written to the Applicants tab here');
+const kt=book.tabs['Pre-K and K'];
+const khead=kt.getRange(1,1,1,kt.getLastColumn()).getValues()[0];
+ok(khead.join(' | ')==='Student Name | Grade | Date of Birth | Parent 1 Name | Parent 1 Email',
+   'the tab now reads: '+khead.join(' | '));
+ok(String(kt.getRange(2,4).getValue())==='Dee Ferris'&&
+   String(kt.getRange(3,4).getValue())==='',
+   'with Sam\'s mother beside Sam, and Opal left alone');
 const k2=api_schedulingFamilies('K/Pre-K').families;
 const sam=k2.filter(f=>f.student==='Sam Ferris');
-ok(sam.length===1,'Sam is listed once, not once from each sheet');
-ok(sam[0].ready&&sam[0].email==='dee@example.com','and it is the one that can be written to');
+ok(sam.length===1,'Sam is listed once');
+ok(sam[0].ready&&sam[0].email==='dee@example.com','and can be written to now');
 global.__drafts.length=0;
 sendSchedulingEmails([sam[0].id],false,true,'K/Pre-K',[]);
 clearReadCache_();
 ok(global.__drafts.length===1&&global.__drafts[0].to==='dee@example.com',
    'the letter goes to '+global.__drafts[0].to);
-ok(/drafted/.test(trim_(readCell_(SHEETS.APPLICANTS,2,'Scheduling Email Sent'))),
-   'and is marked on her tab: "'+trim_(readCell_(SHEETS.APPLICANTS,2,'Scheduling Email Sent'))+'"');
+const ksent=kt.getRange(1,1,1,kt.getLastColumn()).getValues()[0]
+  .indexOf('Scheduling Email Sent')+1;
+ok(ksent>0&&/drafted/.test(String(kt.getRange(2,ksent).getValue())),
+   'and is marked on that same tab: "'+kt.getRange(2,ksent).getValue()+'"');
 
 console.log('\nnothing stops because a link or a tab is wrong');
 setSetting_('Applicants Spreadsheet Link','https://docs.google.com/spreadsheets/d/no-such-book-1234567890abcdef/edit');

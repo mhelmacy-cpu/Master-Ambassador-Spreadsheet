@@ -1721,6 +1721,40 @@ Because the finished file is saved to Drive, this is the first thing in
 the script to need Drive itself, so the next run after pasting it asks
 her to allow that.
 
+## Process and Schedule: the applications spreadsheet
+
+Two of the things in this script have nothing to do with a tour: the
+basic info sheets and the scheduling letters. They belong with the
+applications, in the spreadsheet the **application data formatter**
+fills, not in the ambassador one.
+
+So there is a third file, **`build/Process.gs`**, pasted on its own into
+that spreadsheet's script editor. Its menu is **Process and Schedule**
+and it has two items, Basic Info Sheets and Scheduling Emails, plus
+"Make a Settings Tab".
+
+**It is not written by hand.** `tools/make_process.py` reads
+`build/Data.gs` and `build/App.gs`, starts from those two dialogs,
+follows everything they call until nothing is left over, and writes the
+result with a menu of its own. One source, two pastes. Two lines read
+differently there, and the build stops if either stops being in the
+source: the applicants link is blank (the processed tabs are beside it,
+not across a link), and the sender name is LREI Admissions rather than
+the tours one.
+
+**It adds nothing to her spreadsheet.** The families are read off the
+processed tabs, the parents she types in are written beside the child on
+the tab they came from, in columns made at the end of that tab where it
+has none, and a child the tab does not have yet is added to the end of
+it. No Applicants tab, and no Settings tab either: every setting answers
+from its own default until she asks for the tab from the menu, and only
+then is one made.
+
+The same code runs in both places, so a tab named for a division is
+found whether it is on the spreadsheet the script is in or on one it
+reaches by link, and a link that points at the spreadsheet it is already
+running in is read as no link at all.
+
 ## The tests
 
     sh tests/run.sh

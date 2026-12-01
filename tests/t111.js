@@ -147,12 +147,18 @@ console.log('\nthe batch lands where a typed family lands');
 const many=api_schedulingAddMany(pasted,'5-8');
 clearReadCache_();
 ok(many.added===3,many.added+' written down');
-ok(many.done.filter(d=>d.onFormatter).length===2,
-   'the two the formatter already had were filled in beside them: '+
-   many.done.filter(d=>d.onFormatter).map(d=>d.student).join(' and '));
-ok(many.done.filter(d=>!d.onFormatter).length===1,
-   'and the new one went on her own tab: '+
-   many.done.filter(d=>!d.onFormatter).map(d=>d.student).join(''));
+ok(many.done.every(d=>d.onFormatter),
+   'all of them onto the tab they belong on: '+
+   many.done.map(d=>d.student).join(', '));
+ok(rows_(SHEETS.APPLICANTS).filter(r=>trim_(r[col_(SHEETS.APPLICANTS,'Student Name')]))
+   .length===0,'and none of them was put on the Applicants tab here');
+{
+  const t=book.tabs['Applications 5th-8th'];
+  const rows=t.getRange(1,1,t.getLastRow(),t.getLastColumn()).getValues();
+  ok(rows.length===5,'the new child is a row on the end of it: '+rows.length+' rows');
+  ok(String(rows[4][0])==='Nina'&&String(rows[4][2])==='Okafor',
+     'written into its own columns: '+rows[4].slice(0,3).join(' / '));
+}
 const after={}; api_schedulingFamilies('5-8').families.forEach(f=>after[f.student]=f);
 ok(!!after['Nina Okafor']&&after['Nina Okafor'].ready,
    'Nina is on the list and ready: '+after['Nina Okafor'].email);

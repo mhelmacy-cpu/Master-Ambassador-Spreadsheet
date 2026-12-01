@@ -1,3 +1,7 @@
 .clasp.json
 node_modules/
 .DS_Store
+
+# Python leaves these beside the tools; they are not part of the build.
+__pycache__/
+*.pyc
