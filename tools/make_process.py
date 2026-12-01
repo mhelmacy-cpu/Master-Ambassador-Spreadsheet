@@ -35,6 +35,8 @@ REPLACE = [
      """  /* Nothing to link to: this script runs inside the applications
    * spreadsheet, so the processed tabs are the ones beside it. */
   ['Applicants Spreadsheet Link', ''],"""),
+    ("""    name: setting_('Sender Display Name', 'LREI Middle School Tours')""",
+     """    name: setting_('Sender Display Name', 'LREI Admissions')"""),
     ("""  ['Sender Display Name', 'LREI Middle School Tours'],""",
      """  /* The letters this script sends are admissions letters, not
    * anything to do with a tour. */
@@ -68,16 +70,40 @@ function onOpen() {
  * wording of the letters, the sender name and the lines that go on a
  * basic info sheet become hers to edit.
  */
+var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email',
+  'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
+  'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
+  'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',
+  'Basic Info Sheet Lines', 'Basic Info Sheet Size'];
+
+/** Only the settings this script actually reads, in her own words. */
+function processSettings_() {
+  return DEFAULT_SETTINGS.filter(function (d) {
+    return PROCESS_SETTINGS_.indexOf(d[0]) !== -1;
+  });
+}
+
 function setUpProcessAndSchedule() {
   const had = !!ss_().getSheetByName(SHEETS.SETTINGS);
   const s = sheet_(SHEETS.SETTINGS);
+  const mine = processSettings_();
   if (!had) {
-    s.getRange(2, 2, Math.max(DEFAULT_SETTINGS.length, 50), 1).setNumberFormat('@');
-    s.getRange(2, 1, DEFAULT_SETTINGS.length, 2).setValues(DEFAULT_SETTINGS);
+    s.getRange(2, 2, Math.max(mine.length, 20), 1).setNumberFormat('@');
+    s.getRange(2, 1, mine.length, 2).setValues(mine);
     s.setColumnWidth(1, 240);
     s.setColumnWidth(2, 420);
   } else {
-    ensureSettings_();
+    /* Anything of this script's that is not on her tab yet is added;
+     * nothing of hers is touched, and nothing about tours is brought
+     * over, because none of it belongs in this spreadsheet. */
+    const have = {};
+    rows_(SHEETS.SETTINGS).forEach(function (r) { have[norm_(r[0])] = true; });
+    const add = mine.filter(function (d) { return !have[norm_(d[0])]; });
+    if (add.length) {
+      const at = Math.max(s.getLastRow(), 1) + 1;
+      s.getRange(at, 2, add.length, 1).setNumberFormat('@');
+      s.getRange(at, 1, add.length, 2).setValues(add);
+    }
   }
   clearReadCache_();
   SpreadsheetApp.getUi().alert(had ?

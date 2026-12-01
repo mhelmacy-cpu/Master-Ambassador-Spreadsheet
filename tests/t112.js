@@ -117,6 +117,13 @@ ok(ss.getSheets().length===3&&!!ss.getSheetByName(SHEETS.SETTINGS),
    'now there are three: '+ss.getSheets().map(s=>s.getName()).join(', '));
 ok(setting_('Sender Display Name','')==='LREI Admissions',
    'and the letters come from "'+setting_('Sender Display Name','')+'", not the tours');
+const onTab=rows_(SHEETS.SETTINGS).map(r=>trim_(r[0])).filter(Boolean);
+ok(onTab.every(k=>PROCESS_SETTINGS_.indexOf(k)!==-1),
+   'the tab holds only this script\'s own settings: '+onTab.join(', '));
+ok(!onTab.some(k=>/Tour|Ambassador|Greeter|Route/.test(k)),
+   'and nothing about tours is in it');
+ok(!/Middle School Tours/.test(built),
+   'nor is the name anywhere in the file');
 ok(global.__alerts.length===1&&/Settings tab has been added/.test(global.__alerts[0]),
    'she is told what happened: "'+global.__alerts[0]+'"');
 
