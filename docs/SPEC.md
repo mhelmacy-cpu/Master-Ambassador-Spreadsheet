@@ -998,6 +998,21 @@ it has never seen is added **under the last applicant on that tab**,
 not at the top and not at the bottom of the spreadsheet. The dialog
 says which row each one landed on.
 
+**The surname goes in.** A sheet that keeps it in a column of its own,
+beside a column holding only the first name or a whole name, is read as
+one name either way ("Frankie Walsh"), and a child written in has their
+surname put in that column rather than the whole name crammed into one.
+The same holds for a parent.
+
+**"Which column is which"**, the button beside Add them, shows each
+processed tab, how many applicants it has, which row they start on, and
+which column it is using for the student, the surname, the grade and
+each parent, with every header on that tab to choose from. Whatever she
+picks is kept in Settings as "Columns on <tab>" and wins over the
+script's own guess from then on. It is the answer to a sheet whose
+headers say Mum/Dad 1 or Child and Surname, which no amount of guessing
+will get right.
+
 **Where the applicants start and stop** is worked out rather than
 assumed. The header row is the row out of the first ten that reads most
 like one, so a title or a blank line above the headers costs nothing,

@@ -220,6 +220,45 @@ console.log('\nand it writes under the last applicant, wherever that is');
        .filter(String).join(' | '));
 }
 
+console.log('\nthe surname goes in, and into its own column where there is one');
+{
+  const own=ss.insertSheet('Applications Prep');
+  own.getRange(1,1,1,7).setValues([['Child','Familiar','Surname','Entering',
+    'Mum/Dad 1','Mum/Dad 1 Mail','Notes']]);
+  own.getRange(2,1,1,7).setValues([['Francesca','Frankie','Walsh','7',
+    'Janine Walsh','janine@example.com','']]);
+  setSetting_('Applicants Tab 1-4','Applications Prep');
+  clearReadCache_();
+  const guess=api_applicantColumns('1-4');
+  ok(guess.tab==='Applications Prep','her tab, named in Settings: '+guess.tab);
+  ok(guess.now.student==='Child'&&guess.now.last==='Surname',
+     'the child is guessed from "'+guess.now.student+'" and "'+guess.now.last+'"');
+  ok(!guess.now.p1email,'but nothing here reads like a parent, so none is found');
+  /* So she says which is which, once, and it is remembered. */
+  api_saveApplicantColumns('Applications Prep',{student:'Child',last:'Surname',
+    grade:'Entering',p1name:'Mum/Dad 1',p1email:'Mum/Dad 1 Mail'});
+  clearReadCache_();
+  const now=api_applicantColumns('1-4');
+  ok(now.now.p1name==='Mum/Dad 1'&&now.now.p1email==='Mum/Dad 1 Mail',
+     'and from then on they are '+now.now.p1name+' and '+now.now.p1email);
+  const fam=schedulingFamilies_('1-4')[0];
+  ok(fam.student==='Frankie Walsh',
+     'the child reads with her surname: '+fam.student);
+  ok(fam.parent==='Janine Walsh'&&fam.email==='janine@example.com',
+     'and her mother can be written to: '+fam.parent+', '+fam.email);
+  const put=api_pasteApplicants(
+    'Okafor, Nina\t4\tPS 29\tK-3\tAda Okafor\tAda\tada3@example.com');
+  clearReadCache_();
+  ok(/row 3/.test(put.rows[0]),'a pasted child lands under her: '+put.rows[0]);
+  const row=own.getRange(3,1,1,7).getValues()[0];
+  ok(String(row[0])==='Nina'&&String(row[2])==='Okafor',
+     'with the surname in the surname column: '+row.map(x=>String(x)||'-').join(' | '));
+  ok(schedulingFamilies_('1-4').filter(f=>f.student==='Nina Okafor').length===1,
+     'and she reads back whole');
+  setSetting_('Applicants Tab 1-4','');
+  clearReadCache_();
+}
+
 console.log('\nthe basic info sheets came along too');
 global.__dialogs.length=0;
 showBasicInfoDialog();

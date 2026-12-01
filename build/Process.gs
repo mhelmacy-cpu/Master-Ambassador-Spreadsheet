@@ -719,8 +719,16 @@ function applicantName_(r, slot) {
   const get = function (i) { return i === undefined || i === -1 ? '' : trim_(r[i]); };
   const whole = get(slot.name);
   const pref = get(slot.pref);
-  if (whole) return goesByName_(whole, pref);
   const last = get(slot.last);
+  if (whole) {
+    const out = goesByName_(whole, pref);
+    /* A sheet can keep the surname in a column of its own even where
+     * the column beside it holds a whole name, or only a first name.
+     * Either way the surname goes on, and never twice. */
+    if (!last) return out;
+    const words = norm_(out).split(' ');
+    return words.indexOf(norm_(last)) === -1 ? trim_(out + ' ' + last) : out;
+  }
   return trim_([pref || get(slot.first), last].filter(Boolean).join(' '));
 }
 
@@ -909,6 +917,111 @@ function applicantSentColumn_(family) {
   return at - 1;
 }
 
+/* The fields she can put a column against by hand, in the order the
+ * dialog lists them. */
+var COLUMN_FIELDS_ = [
+  { key: 'student', what: 'Student name (or their first name)' },
+  { key: 'last', what: 'Student last name, if it is in its own column' },
+  { key: 'grade', what: 'Grade they are applying to' },
+  { key: 'p1name', what: 'Parent 1 name' },
+  { key: 'p1email', what: 'Parent 1 email' },
+  { key: 'p2name', what: 'Parent 2 name' },
+  { key: 'p2email', what: 'Parent 2 email' }
+];
+
+/** Where she has said, in Settings, which column is which on a tab. */
+function columnsSetting_(tab) {
+  return 'Columns on ' + tab;
+}
+
+function savedColumns_(tab) {
+  const out = {};
+  String(setting_(columnsSetting_(tab), '')).split(/\s*;\s*/).forEach(function (bit) {
+    const at = bit.indexOf('=');
+    if (at === -1) return;
+    const key = norm_(bit.slice(0, at));
+    const header = trim_(bit.slice(at + 1));
+    if (key && header) out[key] = header;
+  });
+  return out;
+}
+
+/**
+ * Her own answer, where the script's guess was wrong.
+ *
+ * Whatever she has put against a field in Settings wins, by the header
+ * it names. A field she has left alone keeps whatever was worked out.
+ */
+function sayColumns_(tab, headers, cols) {
+  const said = savedColumns_(tab);
+  if (!Object.keys(said).length) return cols;
+  const find = function (name) {
+    let at = -1;
+    headers.forEach(function (h, i) {
+      if (at === -1 && norm_(h) === norm_(name)) at = i;
+    });
+    return at;
+  };
+  const slot = function (n) {
+    while (cols.parents.length <= n) {
+      cols.parents.push({ name: -1, pref: -1, first: -1, last: -1, email: -1,
+        at: 99 + cols.parents.length });
+    }
+    return cols.parents[n];
+  };
+  Object.keys(said).forEach(function (key) {
+    const at = find(said[key]);
+    if (at === -1) return;
+    if (key === 'student') { cols.student = at; cols.name = at; cols.first = -1; }
+    else if (key === 'last') cols.last = at;
+    else if (key === 'grade') cols.grade = at;
+    else if (key === 'p1name') { slot(0).name = at; slot(0).first = -1; }
+    else if (key === 'p1email') slot(0).email = at;
+    else if (key === 'p2name') { slot(1).name = at; slot(1).first = -1; }
+    else if (key === 'p2email') slot(1).email = at;
+  });
+  return cols;
+}
+
+/** The columns on a tab, as they are now, for her to put right. */
+function api_applicantColumns(key) {
+  const read = applicantsRead_(key);
+  const cols = read.cols;
+  const now = {
+    student: cols.student !== -1 ? cols.student : cols.first,
+    last: cols.last, grade: cols.grade,
+    p1name: cols.parents[0] ? (cols.parents[0].name !== -1 ? cols.parents[0].name :
+      cols.parents[0].first) : -1,
+    p1email: cols.parents[0] ? cols.parents[0].email : -1,
+    p2name: cols.parents[1] ? (cols.parents[1].name !== -1 ? cols.parents[1].name :
+      cols.parents[1].first) : -1,
+    p2email: cols.parents[1] ? cols.parents[1].email : -1
+  };
+  const named = {};
+  Object.keys(now).forEach(function (k) {
+    named[k] = now[k] === -1 || now[k] === undefined ? '' :
+      String(read.headers[now[k]] || '');
+  });
+  return {
+    tab: read.where.tab, here: !!read.where.here, trouble: read.where.trouble || '',
+    headers: read.headers.filter(function (h) { return trim_(h) !== ''; }),
+    fields: COLUMN_FIELDS_, now: named, saved: savedColumns_(read.where.tab),
+    firstRow: read.firstRow, rows: read.rows.length
+  };
+}
+
+/** Her answer, written to Settings so it holds from then on. */
+function api_saveApplicantColumns(tab, map) {
+  const bits = [];
+  COLUMN_FIELDS_.forEach(function (f) {
+    const header = trim_((map || {})[f.key]);
+    if (header) bits.push(f.key + '=' + header);
+  });
+  setSetting_(columnsSetting_(trim_(tab)), bits.join('; '));
+  clearReadCache_();
+  return { saved: bits.length, tab: tab };
+}
+
 /** What the dialog shows about where it is reading from. */
 function applicantSourceNote_(key) {
   const where = applicantsTab_(key);
@@ -964,6 +1077,7 @@ function applicantsRead_(key) {
     });
     const headers = (all[at] || []).map(function (h) { return trim_(h); });
     const cols = applicantColumns_(headers);
+    sayColumns_(where.tab, headers, cols);
     let rows = all.slice(at + 1);
     /* Where the list of applicants stops. Two empty rows in a row end
      * it, so a note typed in somewhere far below them is not read as a
@@ -1280,10 +1394,15 @@ function api_schedulingAddToSheet(fields, key) {
         const put = function (col, value) {
           if (col !== -1 && trim_(value)) line[col] = trim_(value);
         };
-        if (cols.name !== -1) {
+        const bits = name.split(/\s+/);
+        if (cols.name !== -1 && cols.last === -1) {
           put(cols.name, name);
+        } else if (cols.name !== -1) {
+          /* The name column beside a surname column holds the rest of
+           * the name, not all of it. */
+          put(cols.name, bits.slice(0, Math.max(1, bits.length - 1)).join(' '));
+          put(cols.last, bits.length > 1 ? bits[bits.length - 1] : '');
         } else {
-          const bits = name.split(/\s+/);
           put(cols.first !== -1 ? cols.first : cols.pref, bits[0]);
           put(cols.last, bits.slice(1).join(' '));
         }
@@ -1308,8 +1427,15 @@ function api_schedulingAddToSheet(fields, key) {
         });
         const put = function (slot, who, mail) {
           if (who && !applicantName_(line, slot)) {
-            if (slot.name !== -1) {
+            if (slot.name !== -1 && slot.last === -1) {
               read.sheet.getRange(at, slot.name + 1).setValue(who);
+            } else if (slot.name !== -1) {
+              const bits = who.split(/\s+/);
+              read.sheet.getRange(at, slot.name + 1)
+                .setValue(bits.slice(0, Math.max(1, bits.length - 1)).join(' '));
+              if (bits.length > 1) {
+                read.sheet.getRange(at, slot.last + 1).setValue(bits[bits.length - 1]);
+              }
             } else {
               /* That tab keeps names in pieces, so the name she typed
                * goes in in pieces: the first word in the first name
@@ -2470,7 +2596,9 @@ function showPasteDialog() {
     'else on the row is left alone.</p>' +
     '<div id="out"></div>' +
     '<div style="margin-top:12px;">' +
-    '<button id="go" onclick="put()" disabled>Add them</button></div>' +
+    '<button id="go" onclick="put()" disabled>Add them</button>' +
+    '<button class="ghost" onclick="cols()">Which column is which</button></div>' +
+    '<div id="map"></div>' +
     '<div id="done"></div>' +
     '<script>' +
     'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;")' +
@@ -2501,6 +2629,47 @@ function showPasteDialog() {
     '"<td class=\'bad\'>"+esc(x.trouble)+"</td>")+"</tr>";});' +
     'h+="</table></div>";' +
     'document.getElementById("out").innerHTML=h;}' +
+    /* Which column on a tab holds what, and her chance to say so where
+     * the guess is wrong. Whatever she picks is kept in Settings. */
+    'function cols(){var box=document.getElementById("map");' +
+    'if(box.innerHTML){box.innerHTML="";return;}' +
+    'box.innerHTML="<p class=\'muted\'>Reading the tabs...</p>";' +
+    'window.__maps={};window.__keys=["5-8","1-4","K/Pre-K"];' +
+    'window.__got=[];nextMap(0);}' +
+    'function nextMap(i){if(i>=window.__keys.length){drawMaps();return;}' +
+    'google.script.run.withSuccessHandler(function(m){window.__got.push(m);' +
+    'nextMap(i+1);}).withFailureHandler(function(e){window.__got.push(' +
+    '{tab:window.__keys[i],trouble:e.message,headers:[],fields:[],now:{}});' +
+    'nextMap(i+1);}).api_applicantColumns(window.__keys[i]);}' +
+    'function drawMaps(){var h="";' +
+    'window.__got.forEach(function(m,n){' +
+    'if(m.trouble&&!m.headers.length){h+="<div class=\'warn\'><b>"+' +
+    'esc(window.__keys[n])+":</b> "+esc(m.trouble)+"</div>";return;}' +
+    'h+="<div class=\'byhand\'><label style=\'margin-top:0;\'>"+esc(m.tab)+' +
+    '"</label><p class=\'sub\' style=\'margin:0 0 6px;\'>"+m.rows+" applicant(s), ' +
+    'starting on row "+m.firstRow+". Change anything that is wrong and it is ' +
+    'remembered.</p>";' +
+    '(m.fields||[]).forEach(function(f){' +
+    'h+="<div style=\'margin:4px 0;\'><span class=\'muted\'>"+esc(f.what)+' +
+    '"</span><br><select data-tab=\'"+esc(m.tab)+"\' data-field=\'"+esc(f.key)+' +
+    '"\' class=\'mapsel\' style=\'font:inherit;padding:4px;max-width:100%;\'>";' +
+    'h+="<option value=\'\'>(none)</option>";' +
+    '(m.headers||[]).forEach(function(c){' +
+    'h+="<option"+(c===m.now[f.key]?" selected":"")+" value=\'"+esc(c)+"\'>"+' +
+    'esc(c)+"</option>";});' +
+    'h+="</select></div>";});' +
+    'h+="<button onclick=\'keepCols("+n+")\'>Save these for "+esc(m.tab)+' +
+    '"</button><span class=\'muted\' id=\'mapsaid"+n+"\'></span></div>";});' +
+    'document.getElementById("map").innerHTML=h;}' +
+    'function keepCols(n){var m=window.__got[n];var map={};' +
+    'var sel=document.querySelectorAll(".mapsel");' +
+    'for(var i=0;i<sel.length;i++){' +
+    'if(sel[i].getAttribute("data-tab")===m.tab){' +
+    'map[sel[i].getAttribute("data-field")]=sel[i].value;}}' +
+    'google.script.run.withSuccessHandler(function(){' +
+    'document.getElementById("mapsaid"+n).innerHTML=" Saved.";look();})' +
+    '.withFailureHandler(fail).api_saveApplicantColumns(m.tab,map);}' +
+
     'function put(){document.getElementById("go").disabled=true;' +
     'document.getElementById("done").innerHTML="<p class=\'muted\'>Writing them in...</p>";' +
     'google.script.run.withSuccessHandler(function(r){' +
