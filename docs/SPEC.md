@@ -1847,6 +1847,18 @@ and reported as left alone, because the one in there may be the one she
 has been writing on. "Save the batch as one file" is still there for a
 single file of the lot.
 
+**The dialog is opened loose**, not on top of the spreadsheet, so she
+can carry on in the sheet while it saves, and the saving runs three at
+a time rather than one after another: forty children take under half a
+minute rather than a minute and a half.
+
+**It cannot run with the window closed.** The marking up happens in the
+dialog, because Apps Script has no way to write on a PDF, so closing
+the window ends it. Nothing is half written: the children already saved
+are whole and the rest are simply not there. Dropping the same file in
+again and pressing the same button skips what is already in the folder
+and finishes the rest.
+
 **Two of those lines fill themselves in.** Marital Status and FA are
 columns she keeps on the processed tabs now, so there is no sense
 writing them again by hand. Each page of the download says which child

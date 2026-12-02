@@ -236,6 +236,9 @@ function makeMock() {
       return {
         createMenu: function (title) { return makeMenu(title); },
         alert: function (msg) { global.__alerts.push(String(msg)); },
+        showModelessDialog: function (out, title) {
+          global.__dialogs.push({ html: out && out.__html, title: title, loose: true });
+        },
         showModalDialog: function (out, title) {
           global.__dialogs.push({ html: out && out.__html, title: title });
         }

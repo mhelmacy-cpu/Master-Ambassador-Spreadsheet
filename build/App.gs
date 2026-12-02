@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 g';
+var BUILD_ = '2026-12-02 h';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -10687,26 +10687,32 @@ function showBasicInfoDialog() {
     'FILES.forEach(function(f){var n=f.pageCount||(f.who||[]).length||1;' +
     'for(var i=0;i<n;i++){all.push({f:f,page:i,who:(f.who||[])[i]||""});}});' +
     'if(!all.length){fail(new Error("Nothing to save yet."));return;}' +
-    'var made=0,had=0,where="",name="",bad=0;' +
-    'function one(i){if(i>=all.length){' +
+    'var made=0,had=0,where="",name="",bad=0,at=0,busy=0,done=0;' +
+    'function one(){' +
+    'if(done>=all.length){' +
     'say("done","<div class=\'free\'><b>"+made+" sheet(s) saved"+(had?", "+had+' +
     '" already there and left alone":"")+(bad?", "+bad+" that would not save":"")+' +
     '".</b><br>"+(where?"<a href=\'"+where+"\' target=\'_blank\'>Open "+esc(name)+' +
     '"</a><br>":"")+"<span class=\'muted\'>Write on them there, then print at 100%, ' +
     'no scaling.</span></div>");return;}' +
-    'var it=all[i];' +
-    'say("done","<p class=\'muted\'>Saving "+(i+1)+" of "+all.length+"...</p>");' +
+    'if(at>=all.length)return;' +
+    'var i=at++;busy++;var it=all[i];' +
+    'say("done","<p class=\'muted\'>Saving "+(done+1)+" of "+all.length+' +
+    '"... you can leave this open and carry on in the spreadsheet.</p>");' +
     'onePage(it.f,it.page).then(function(bytes){' +
     'var f=(window.__facts||{})[it.who||""]||{};' +
     'var title=it.who?((f.__name||it.who)+(f.__grade?" "+f.__grade:"")):' +
     '((it.f.name||"Basic info sheet").replace(/\\.pdf$/i,"")+" page "+(it.page+1));' +
     'google.script.run.withSuccessHandler(function(r){' +
-    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;one(i+1);})' +
-    '.withFailureHandler(function(e){bad++;' +
+    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;' +
+    'busy--;done++;one();})' +
+    '.withFailureHandler(function(e){bad++;busy--;done++;' +
     'say("out","<div class=\'warn\'><b>"+esc(e&&e.message?e.message:e)+"</b></div>");' +
-    'one(i+1);}).api_basicInfoSaveOne(title,asText(bytes),f.__key||"");})' +
-    '.catch(function(){bad++;one(i+1);});}' +
-    'one(0);}' +
+    'one();}).api_basicInfoSaveOne(title,asText(bytes),f.__key||"");})' +
+    '.catch(function(){bad++;busy--;done++;one();});}' +
+    /* Three at a time: the saving is a wait on Google, not work here,
+     * so three waits at once take a third of the afternoon. */
+    'one();one();one();}' +
     /* The same sheets as Google Docs: the page as a picture, so
      * nothing about it shifts, and her lines under it as text she can
      * type into. */
@@ -10714,27 +10720,33 @@ function showBasicInfoDialog() {
     'FILES.forEach(function(f){var n=f.pageCount||(f.who||[]).length||1;' +
     'for(var i=0;i<n;i++){all.push({f:f,page:i,who:(f.who||[])[i]||""});}});' +
     'if(!all.length){fail(new Error("Nothing to save yet."));return;}' +
-    'var made=0,had=0,where="",name="",bad=0;var want=lines();' +
-    'function one(i){if(i>=all.length){' +
+    'var made=0,had=0,where="",name="",bad=0,at=0,done=0;var want=lines();' +
+    'function one(){' +
+    'if(done>=all.length){' +
     'say("done","<div class=\'free\'><b>"+made+" doc(s) made"+(had?", "+had+' +
     '" already there and left alone":"")+(bad?", "+bad+" that would not save":"")+' +
     '".</b><br>"+(where?"<a href=\'"+where+"\' target=\'_blank\'>Open "+esc(name)+' +
     '"</a><br>":"")+"<span class=\'muted\'>Type on them there, then print.</span>' +
     '</div>");return;}' +
-    'var it=all[i];' +
-    'say("done","<p class=\'muted\'>Making doc "+(i+1)+" of "+all.length+"...</p>");' +
+    'if(at>=all.length)return;' +
+    'var i=at++;var it=all[i];' +
+    'say("done","<p class=\'muted\'>Making doc "+(done+1)+" of "+all.length+' +
+    '"... you can leave this open and carry on in the spreadsheet.</p>");' +
     'var f=(window.__facts||{})[it.who||""]||{};' +
     'var title=it.who?((f.__name||it.who)+(f.__grade?" "+f.__grade:"")):' +
     '((it.f.name||"Basic info sheet").replace(/\\.pdf$/i,"")+" page "+(it.page+1));' +
     'picture(it.f,it.page).then(function(png){' +
     'google.script.run.withSuccessHandler(function(r){' +
-    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;one(i+1);})' +
-    '.withFailureHandler(function(e){bad++;' +
+    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;' +
+    'done++;one();})' +
+    '.withFailureHandler(function(e){bad++;done++;' +
     'say("out","<div class=\'warn\'><b>"+esc(e&&e.message?e.message:e)+"</b></div>");' +
-    'one(i+1);}).api_basicInfoDoc(title,png,want.map(function(l){' +
+    'one();}).api_basicInfoDoc(title,png,want.map(function(l){' +
     'return filled(l,f);}),f.__key||"");})' +
-    '.catch(function(){bad++;one(i+1);});}' +
-    'one(0);}' +
+    '.catch(function(){bad++;done++;one();});}' +
+    /* Two at a time here: each one carries a picture of a page, so
+     * three at once is more than her connection wants. */
+    'one();one();}' +
     /* The printed part of a page, as a picture: everything down to
      * where the printing stops, and none of the white space under it. */
     'function picture(f,i){var seen=(f.rooms||[])[i]||{};' +
@@ -10793,7 +10805,7 @@ function showBasicInfoDialog() {
     'if(!ev.dataTransfer||!ev.dataTransfer.files.length)return;' +
     'document.getElementById("f").files=ev.dataTransfer.files;took();});' +
     '<\/script>';
-  dialog_(html, 'Basic Info Sheets', 680, 720);
+  dialog_(html, 'Basic Info Sheets', 680, 720, true);
 }
 
 /* =========================================================
@@ -10839,8 +10851,15 @@ function onOpen() {
     .addToUi();
 }
 
-function dialog_(html, title, width, height) {
+function dialog_(html, title, width, height, loose) {
   const out = HtmlService.createHtmlOutput(html).setWidth(width).setHeight(height);
+  /* A dialog that is going to be working for a while is opened loose,
+   * so the spreadsheet is hers to use while it gets on with it. The
+   * work still lives in the window: closing it stops it. */
+  if (loose) {
+    SpreadsheetApp.getUi().showModelessDialog(out, title);
+    return;
+  }
   SpreadsheetApp.getUi().showModalDialog(out, title);
 }
 

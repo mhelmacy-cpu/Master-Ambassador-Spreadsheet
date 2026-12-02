@@ -58,6 +58,8 @@ ok(/api_basicInfoLibrary/.test(html),
 ok(/drawText/.test(html)&&/getTextContent/.test(html),
    'it reads where the printing ends and draws the lines under it');
 ok(/api_basicInfoSave\(/.test(html),'and hands the finished file back to be saved');
+ok(global.__dialogs[0].loose===true,
+   'it opens loose, so the spreadsheet is hers to use while it saves');
 ok(html.indexOf('Save one file per child')!==-1,
    'one file per child is the first thing offered');
 ok(html.indexOf('Save the batch as one file')!==-1,'with the whole batch beside it');
