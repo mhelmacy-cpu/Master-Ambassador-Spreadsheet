@@ -511,17 +511,57 @@ function makeMock() {
   };
 
   global.__drive = [];
+  global.__folders = {};
+  const makeFile = function (blob, folder) {
+    const file = {
+      blob: blob, folder: folder || '',
+      id: 'file' + (global.__drive.length + 1),
+      getName: function () { return blob.getName(); },
+      getUrl: function () { return 'https://drive.example/' + this.id; },
+      getBlob: function () { return blob; },
+      setTrashed: function () { file.trashed = true; return file; }
+    };
+    global.__drive.push(file);
+    return file;
+  };
+  const iterate = function (list) {
+    let at = 0;
+    return {
+      hasNext: function () { return at < list.length; },
+      next: function () { return list[at++]; }
+    };
+  };
+  const makeFolder = function (name, inside) {
+    const folder = {
+      getName: function () { return name; },
+      getFoldersByName: function (want) {
+        const key = name + '/' + want;
+        return iterate(global.__folders[key] ? [global.__folders[key]] : []);
+      },
+      createFolder: function (want) { return makeFolder(name + '/' + want, name); },
+      getParentName: function () { return inside || ''; },
+      getUrl: function () { return 'https://drive.example/folder/' + name; },
+      getId: function () { return 'folder-' + name; },
+      createFile: function (blob) { return makeFile(blob, name); },
+      getFilesByName: function (want) {
+        return iterate(global.__drive.filter(function (f) {
+          return f.folder === name && !f.trashed && f.getName() === want;
+        }));
+      },
+      getFiles: function () {
+        return iterate(global.__drive.filter(function (f) {
+          return f.folder === name && !f.trashed;
+        }));
+      }
+    };
+    global.__folders[name] = folder;
+    return folder;
+  };
   global.DriveApp = {
-    createFile: function (blob) {
-      const file = {
-        blob: blob,
-        id: 'file' + (global.__drive.length + 1),
-        getName: function () { return blob.getName(); },
-        getUrl: function () { return 'https://drive.example/' + this.id; },
-        getBlob: function () { return blob; }
-      };
-      global.__drive.push(file);
-      return file;
+    createFile: function (blob) { return makeFile(blob, ''); },
+    createFolder: function (name) { return makeFolder(name); },
+    getFoldersByName: function (name) {
+      return iterate(global.__folders[name] ? [global.__folders[name]] : []);
     }
   };
 

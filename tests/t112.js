@@ -351,6 +351,31 @@ console.log('\nwhat the basic info sheets already know');
      'and the dialog knows which build it is: '+api_basicInfoSetup().build);
 }
 
+console.log('\none file per child, in a folder per division');
+{
+  const facts=api_basicInfoFacts(['Charlie Bergman']).facts['Charlie Bergman'];
+  ok(facts.__grade==='6th','his grade comes with it, short: '+facts.__grade);
+  ok(facts.__name==='Charlie Bergman',
+     'and the name as her sheet has it: '+facts.__name);
+  ok(facts.__key==='5-8','and the division he is in: '+facts.__key);
+  const one=api_basicInfoSaveOne(facts.__name+' '+facts.__grade,
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')),facts.__key);
+  ok(one.name==='Charlie Bergman 6th.pdf','saved as "'+one.name+'"');
+  ok(one.folderName==='Basic Info Sheets/5th-8th','in '+one.folderName);
+  const k=api_basicInfoSaveOne('Sam Ferris Pre-K',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')),'K/Pre-K');
+  ok(k.folderName==='Basic Info Sheets/Pre-K and K','and Sam in '+k.folderName);
+  const loose=api_basicInfoSaveOne('Somebody Else',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')),'');
+  ok(loose.folderName==='Basic Info Sheets',
+     'a child with no division goes in the folder itself: '+loose.folderName);
+  global.__dialogs.length=0;
+  showBasicInfoDialog();
+  const dlg=String(global.__dialogs[0].html||'');
+  ok(/__grade/.test(dlg)&&/api_basicInfoSaveOne\(title,asText\(bytes\),f.__key/.test(dlg),
+     'the dialog names each file for the child and their grade, and files it by division');
+}
+
 console.log('\nthe basic info sheets came along too');
 global.__dialogs.length=0;
 showBasicInfoDialog();

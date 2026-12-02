@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 d';
+var BUILD_ = '2026-12-02 e';
 
 var HEADERS = {};
 
@@ -126,6 +126,9 @@ var DEFAULT_SETTINGS = [
   ['Basic Info Sheet Lines',
     'Marital Status: | Tour: | PI: | Assessment: | FA: | SIB: | Notes'],
   ['Basic Info Sheet Size', '18'],
+  /* Where a sheet of her own goes: one file per child, which she
+   * writes on while she is on the telephone and then prints. */
+  ['Basic Info Sheets Folder', 'Basic Info Sheets'],
   /* The spreadsheet the application data formatter fills, which is
    * where the applicants' names come from so she does not type them.
    * Blank reads the Applicants tab in this spreadsheet instead. The
@@ -389,6 +392,26 @@ function setSetting_(key, value) {
   s.getRange(at, 1, 1, 2).setValues([[key, value]]);
   clearReadCache_();
   return at;
+}
+
+/**
+ * "6" or "6th" written the way the tags write it.
+ *
+ * Only a plain number is turned into a grade. Everything else is left
+ * exactly as she typed it, because the school's own names for a year
+ * are not numbers and must not be read as one: the 4s are the 4s, not
+ * the 4th grade, and K is K.
+ */
+function gradeLabel_(grade) {
+  const g = trim_(grade);
+  if (!g) return '';
+  const m = /^(\d{1,2})(?:st|nd|rd|th)?$/i.exec(g);
+  if (!m) return g;
+  const n = m[1];
+  const last = n.charAt(n.length - 1);
+  const suffix = n.length === 2 && n.charAt(0) === '1' ? 'th'
+    : (last === '1' ? 'st' : last === '2' ? 'nd' : last === '3' ? 'rd' : 'th');
+  return n + suffix + ' Grade';
 }
 
 /* ---------- test copies ----------
@@ -867,6 +890,14 @@ function looksLikeGrade_(text) {
   const t = norm_(text);
   if (!t) return false;
   return /^(pre-?k|p-?k|t-?k|k|kindergarten|\d{1,2}(st|nd|rd|th)?)$/.test(t);
+}
+
+/** "6th", "K", "Pre-K": a grade short enough to sit in a file name. */
+function shortGrade_(grade) {
+  const g = trim_(grade);
+  if (!g) return '';
+  const said = gradeLabel_(g);
+  return said.replace(/\s*Grade$/i, '');
 }
 
 /** A header, as plainly as it can be compared. */
@@ -2010,11 +2041,9 @@ function api_basicInfoFacts(names) {
     }
     if (!read.sheet) return;
     const cols = read.cols;
-    if (cols.marital === -1 && cols.fa === -1) return;
     read.rows.forEach(function (r) {
       const marital = cols.marital === -1 ? '' : trim_(r[cols.marital]);
       const fa = cols.fa === -1 ? '' : trim_(r[cols.fa]);
-      if (!marital && !fa) return;
       /* Under every name the line might go by, so the sheet can say
        * Relationship Status and the printed line Marital Status, or
        * the other way round, and they still find each other. */
@@ -2024,6 +2053,14 @@ function api_basicInfoFacts(names) {
       ['fa', 'financial aid', 'f a'].forEach(function (k) {
         if (fa) facts[k] = fa;
       });
+      /* Not lines on the sheet: what the file is called and which
+       * folder it belongs in. */
+      const grade = cols.grade === -1 ? '' : trim_(r[cols.grade]);
+      facts.__grade = shortGrade_(grade);
+      facts.__key = l.key;
+      /* The name as her sheet has it, tidied: the file is called that,
+       * not whatever Ravenna printed across the top of the page. */
+      facts.__name = applicantName_(r, cols);
       applicantNamesOf_(r, cols).forEach(function (form) {
         const key = norm_(form);
         if (want[key] && !out[want[key]]) out[want[key]] = facts;
@@ -2050,6 +2087,56 @@ function api_basicInfoLibrary(which) {
     throw new Error('Could not fetch ' + which + ': ' + got.getResponseCode());
   }
   return got.getContentText();
+}
+
+/**
+ * The folder her basic info sheets go in, made if it is not there.
+ *
+ * Named on the Settings sheet, so she can keep them wherever she
+ * likes. A folder of that name she already has is the one used.
+ */
+/* A folder of their own inside hers, per division, so a sheet is
+ * where she would look for it. Named plainly, because a folder cannot
+ * have a slash in its name. */
+var BASIC_INFO_FOLDERS_ = {
+  '5-8': '5th-8th',
+  '1-4': '1st-4th',
+  'K/Pre-K': 'Pre-K and K'
+};
+
+function basicInfoFolder_() {
+  const want = trim_(setting_('Basic Info Sheets Folder', 'Basic Info Sheets')) ||
+    'Basic Info Sheets';
+  const found = DriveApp.getFoldersByName(want);
+  if (found.hasNext()) return found.next();
+  return DriveApp.createFolder(want);
+}
+
+/**
+ * One child's sheet, saved into that folder under their own name.
+ *
+ * A sheet of that name already in there is left exactly as it is and
+ * said so: she writes on these while she is on the telephone, and a
+ * sheet she has written on must never be written over.
+ */
+function api_basicInfoSaveOne(name, b64, key) {
+  let folder = basicInfoFolder_();
+  const inside = BASIC_INFO_FOLDERS_[String(key || '')];
+  if (inside) {
+    const there = folder.getFoldersByName(inside);
+    folder = there.hasNext() ? there.next() : folder.createFolder(inside);
+  }
+  const title = (trim_(name) || 'Basic info sheet') + '.pdf';
+  const already = folder.getFilesByName(title);
+  if (already.hasNext()) {
+    const one = already.next();
+    return { url: one.getUrl(), name: title, folder: folder.getUrl(),
+      folderName: folder.getName(), already: true };
+  }
+  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64),
+    'application/pdf', title));
+  return { url: file.getUrl(), name: title, folder: folder.getUrl(),
+    folderName: folder.getName(), already: false };
 }
 
 /**
@@ -2230,7 +2317,8 @@ function showBasicInfoDialog() {
     'FILES.push({name:file.name,bytes:new Uint8Array(buf)});}));})(picked[i]);}' +
     'Promise.all(jobs).then(function(){' +
     'return Promise.all(FILES.map(function(f){return room(f.bytes).then(function(r){' +
-    'f.rooms=r;f.who=r.map(function(one){return one.who;});});}));})' +
+    'f.rooms=r;f.pageCount=r.length;' +
+    'f.who=r.map(function(one){return one.who;});});}));})' +
     '.then(redo).catch(fail);});}' +
 
     'function redo(){if(!FILES.length||!READY)return;var want=lines();' +
@@ -2249,15 +2337,17 @@ function showBasicInfoDialog() {
     'var known=who.filter(function(n){return (window.__facts||{})[n];});' +
     'var h="<div class=\'free\'><b>"+FILES.length+" file"+' +
     '(FILES.length===1?"":"s")+" marked up.</b> This is the first page as it will ' +
-    'print. <button onclick=\'keep()\'>Save to my Drive</button>";' +
+    'print. <button onclick=\'eachOne()\'>Save one file per child</button>' +
+    '<button class=\'ghost\' onclick=\'keep()\'>Save the batch as one file</button>";' +
     /* Which children it found on the processed tabs, and which it did
      * not, because a blank line on a printed sheet is otherwise the
      * first she hears of it. */
     'if(who.length){h+="<div style=\'margin-top:8px;\'>";' +
     'who.forEach(function(n){var f=(window.__facts||{})[n];' +
-    'var said=f?Object.keys(f).filter(function(k){' +
-    'return k==="marital status"||k==="fa";}).map(function(k){' +
-    'return (k==="fa"?"FA":"Relationship status")+" "+f[k];}).join(", "):"";' +
+    'var said=f?["marital status","fa"].filter(function(k){return f[k];})' +
+    '.map(function(k){return (k==="fa"?"FA":"Relationship status")+" "+f[k];})' +
+    '.join(", "):"";' +
+    'if(f&&f.__grade){said=(said?said+", ":"")+"grade "+f.__grade;}' +
     'h+="<div class=\'muted\'>"+esc(n)+": "+(said||"nothing on your tabs yet")+' +
     '"</div>";});h+="</div>";}' +
     'h+="<span class=\'muted\'>Build "+esc(SET.build||"?")+"</span></div>";' +
@@ -2269,16 +2359,52 @@ function showBasicInfoDialog() {
     'kids[i].className=Number(kids[i].getAttribute("data-size"))===n?"on":"";}' +
     'redo();}' +
 
+    /* One file per child, into her folder: she writes on them while
+     * she is on the telephone, so each one is its own sheet and a
+     * sheet already in there is never written over. */
+    'function eachOne(){var all=[];' +
+    'FILES.forEach(function(f){var n=f.pageCount||(f.who||[]).length||1;' +
+    'for(var i=0;i<n;i++){all.push({f:f,page:i,who:(f.who||[])[i]||""});}});' +
+    'if(!all.length){fail(new Error("Nothing to save yet."));return;}' +
+    'var made=0,had=0,where="",name="",bad=0;' +
+    'function one(i){if(i>=all.length){' +
+    'say("done","<div class=\'free\'><b>"+made+" sheet(s) saved"+(had?", "+had+' +
+    '" already there and left alone":"")+(bad?", "+bad+" that would not save":"")+' +
+    '".</b><br>"+(where?"<a href=\'"+where+"\' target=\'_blank\'>Open "+esc(name)+' +
+    '"</a><br>":"")+"<span class=\'muted\'>Write on them there, then print at 100%, ' +
+    'no scaling.</span></div>");return;}' +
+    'var it=all[i];' +
+    'say("done","<p class=\'muted\'>Saving "+(i+1)+" of "+all.length+"...</p>");' +
+    'onePage(it.f,it.page).then(function(bytes){' +
+    'var f=(window.__facts||{})[it.who||""]||{};' +
+    'var title=it.who?((f.__name||it.who)+(f.__grade?" "+f.__grade:"")):' +
+    '((it.f.name||"Basic info sheet").replace(/\\.pdf$/i,"")+" page "+(it.page+1));' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;one(i+1);})' +
+    '.withFailureHandler(function(e){bad++;' +
+    'say("out","<div class=\'warn\'><b>"+esc(e&&e.message?e.message:e)+"</b></div>");' +
+    'one(i+1);}).api_basicInfoSaveOne(title,asText(bytes),f.__key||"");})' +
+    '.catch(function(){bad++;one(i+1);});}' +
+    'one(0);}' +
+    /* One page of a marked up file, as a file of its own, with nothing
+     * about the page itself touched. */
+    'function onePage(f,i){var L=window.PDFLib;' +
+    'return L.PDFDocument.load(f.marked.slice(0)).then(function(src){' +
+    'return L.PDFDocument.create().then(function(out){' +
+    'return out.copyPages(src,[i]).then(function(got){' +
+    'out.addPage(got[0]);return out.save();});});});}' +
+    'function asText(b){var s="";' +
+    'for(var i=0;i<b.length;i+=8192){' +
+    's+=String.fromCharCode.apply(null,b.subarray(i,i+8192));}' +
+    'return btoa(s);}' +
     'function keep(){say("done","<p class=\'muted\'>Saving...</p>");' +
     'var left=FILES.slice();var links=[];' +
     'function next(){if(!left.length){say("done","<div class=\'free\'>"+links.join("<br>")+' +
     '"<br><span class=\'muted\'>Print it at 100%, no scaling.</span></div>");return;}' +
-    'var f=left.shift();var s="";var b=f.marked;' +
-    'for(var i=0;i<b.length;i+=8192){' +
-    's+=String.fromCharCode.apply(null,b.subarray(i,i+8192));}' +
+    'var f=left.shift();' +
     'google.script.run.withSuccessHandler(function(r){' +
     'links.push("<a href=\'"+r.url+"\' target=\'_blank\'>Open "+esc(r.name)+"</a>");' +
-    'next();}).withFailureHandler(fail).api_basicInfoSave(f.name,btoa(s));}' +
+    'next();}).withFailureHandler(fail).api_basicInfoSave(f.name,asText(f.marked));}' +
     'next();}' +
 
     'function mine(){google.script.run.withSuccessHandler(function(){' +
@@ -3465,7 +3591,7 @@ var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email', 'Email Signatu
   'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
   'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
   'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',
-  'Basic Info Sheet Lines', 'Basic Info Sheet Size'];
+  'Basic Info Sheet Lines', 'Basic Info Sheet Size', 'Basic Info Sheets Folder'];
 
 /** Only the settings this script actually reads, in her own words. */
 function processSettings_() {

@@ -74,7 +74,7 @@ var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email', 'Email Signatu
   'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
   'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
   'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',
-  'Basic Info Sheet Lines', 'Basic Info Sheet Size'];
+  'Basic Info Sheet Lines', 'Basic Info Sheet Size', 'Basic Info Sheets Folder'];
 
 /** Only the settings this script actually reads, in her own words. */
 function processSettings_() {

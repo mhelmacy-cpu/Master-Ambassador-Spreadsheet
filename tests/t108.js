@@ -58,7 +58,11 @@ ok(/api_basicInfoLibrary/.test(html),
 ok(/drawText/.test(html)&&/getTextContent/.test(html),
    'it reads where the printing ends and draws the lines under it');
 ok(/api_basicInfoSave\(/.test(html),'and hands the finished file back to be saved');
-ok(html.indexOf('Save to my Drive')!==-1,'the button says where it goes');
+ok(html.indexOf('Save one file per child')!==-1,
+   'one file per child is the first thing offered');
+ok(html.indexOf('Save the batch as one file')!==-1,'with the whole batch beside it');
+ok(/api_basicInfoSaveOne/.test(html),'each one saved on its own');
+ok(/copyPages/.test(html),'by taking that page out of the marked up file');
 
 console.log('\nthe file that comes back');
 const made=api_basicInfoSave('Basic Info Sheets.pdf',
@@ -70,6 +74,30 @@ ok(/^https:\/\/drive/.test(made.url),'with a link to open it: '+made.url);
 const second=api_basicInfoSave('',Utilities.base64Encode(Buffer.from('x','utf8')));
 ok(second.name==='Basic Info Sheets - marked up.pdf',
    'a file with no name of its own still gets one');
+
+console.log('\nthe folder they go in');
+{
+  global.__drive.length=0;
+  const made=api_basicInfoSaveOne('Charlie Bergman',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')));
+  ok(made.name==='Charlie Bergman.pdf','saved as "'+made.name+'"');
+  ok(made.folderName==='Basic Info Sheets','in a folder called '+made.folderName);
+  ok(made.already===false,'and it was not there before');
+  /* She writes on these while she is on the telephone. A sheet that is
+   * already there is left exactly as it is. */
+  const again=api_basicInfoSaveOne('Charlie Bergman',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 different','utf8')));
+  ok(again.already===true,'saved again, the one she has written on is left alone');
+  ok(global.__drive.length===1,'so there is still one file, not two');
+  setSetting_('Basic Info Sheets Folder','Admissions 2027-28');
+  clearReadCache_();
+  const other=api_basicInfoSaveOne('Nina Okafor',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')));
+  ok(other.folderName==='Admissions 2027-28',
+     'the folder is hers to name: '+other.folderName);
+  setSetting_('Basic Info Sheets Folder','Basic Info Sheets');
+  clearReadCache_();
+}
 
 console.log('\nfetching a library when her network will not');
 global.__fetched.length=0;

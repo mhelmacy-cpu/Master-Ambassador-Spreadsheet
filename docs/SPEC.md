@@ -1816,6 +1816,21 @@ The file is read in her browser and goes nowhere until she presses save,
 and then it goes to her own Drive, named after the download with
 "- marked up" after it.
 
+**One file per child, in a folder she can work from.** "Save one file
+per child" takes each page out of the marked up download as a file of
+its own, named for the child and their grade ("Charlie Bergman
+6th.pdf"), and puts it in **Basic Info Sheets** (the folder is named on
+the Settings sheet) under a folder for their division: **5th-8th**,
+**1st-4th** or **Pre-K and K**. A child the tabs do not have goes in
+the folder itself.
+
+Nothing about the page changes: it is the same PDF, one page of it, so
+she can write on it while she is on the telephone and print it
+afterwards. **A sheet already in the folder is left exactly as it is**
+and reported as left alone, because the one in there may be the one she
+has been writing on. "Save the batch as one file" is still there for a
+single file of the lot.
+
 **Two of those lines fill themselves in.** Marital Status and FA are
 columns she keeps on the processed tabs now, so there is no sense
 writing them again by hand. Each page of the download says which child
