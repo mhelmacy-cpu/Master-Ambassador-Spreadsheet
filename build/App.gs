@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 c';
+var BUILD_ = '2026-12-02 d';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -8474,6 +8474,8 @@ function api_whatISee() {
     lines.push('  whole name: ' + name(cols.student) + ', first: ' + name(cols.first) +
       ', familiar: ' + name(cols.pref) + ', last: ' + name(cols.last));
     lines.push('  grade: ' + name(cols.grade) + ', letter sent: ' + name(cols.sent));
+    lines.push('  relationship/marital status: ' + name(cols.marital) +
+      ', FA: ' + name(cols.fa));
     cols.parents.forEach(function (p, i) {
       lines.push('  parent ' + (i + 1) + ': name ' + name(p.name) + ', first ' +
         name(p.first) + ', familiar ' + name(p.pref) + ', last ' + name(p.last) +
@@ -10236,6 +10238,7 @@ function basicInfoLines_() {
 
 function api_basicInfoSetup() {
   return {
+    build: BUILD_,
     lines: basicInfoLines_(),
     sizes: BASIC_INFO_SIZES_,
     size: Number(setting_('Basic Info Sheet Size', '18')) || 18,
@@ -10521,11 +10524,21 @@ function showBasicInfoDialog() {
     'f.marked=out;return out;});});' +
     'Promise.all(jobs).then(function(all){' +
     'var known=who.filter(function(n){return (window.__facts||{})[n];});' +
-    'say("out","<div class=\'free\'><b>"+FILES.length+" file"+' +
-    '(FILES.length===1?"":"s")+" marked up"+(who.length?", "+who.length+" sheet(s), "+' +
-    'known.length+" of them with a Marital Status or FA already on your sheet":"")+' +
-    '".</b> This is the first page as it will print. ' +
-    '<button onclick=\'keep()\'>Save to my Drive</button></div>");' +
+    'var h="<div class=\'free\'><b>"+FILES.length+" file"+' +
+    '(FILES.length===1?"":"s")+" marked up.</b> This is the first page as it will ' +
+    'print. <button onclick=\'keep()\'>Save to my Drive</button>";' +
+    /* Which children it found on the processed tabs, and which it did
+     * not, because a blank line on a printed sheet is otherwise the
+     * first she hears of it. */
+    'if(who.length){h+="<div style=\'margin-top:8px;\'>";' +
+    'who.forEach(function(n){var f=(window.__facts||{})[n];' +
+    'var said=f?Object.keys(f).filter(function(k){' +
+    'return k==="marital status"||k==="fa";}).map(function(k){' +
+    'return (k==="fa"?"FA":"Relationship status")+" "+f[k];}).join(", "):"";' +
+    'h+="<div class=\'muted\'>"+esc(n)+": "+(said||"nothing on your tabs yet")+' +
+    '"</div>";});h+="</div>";}' +
+    'h+="<span class=\'muted\'>Build "+esc(SET.build||"?")+"</span></div>";' +
+    'say("out",h);' +
     'return look(all[0]);}).catch(fail);}' +
 
     'function pick(n){SIZE=n;var kids=document.getElementById("sizes").children;' +

@@ -345,6 +345,10 @@ console.log('\nwhat the basic info sheets already know');
   ok(/api_basicInfoFacts/.test(dlg),'the dialog asks for them');
   ok(/function filled\(line,facts\)/.test(dlg),
      'and fills in the line that matches, leaving the rest alone');
+  ok(/nothing on your tabs yet/.test(dlg),
+     'it says so, child by child, where nothing was found');
+  ok(api_basicInfoSetup().build===BUILD_,
+     'and the dialog knows which build it is: '+api_basicInfoSetup().build);
 }
 
 console.log('\nthe basic info sheets came along too');
