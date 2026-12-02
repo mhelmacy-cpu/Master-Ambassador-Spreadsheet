@@ -1816,6 +1816,19 @@ The file is read in her browser and goes nowhere until she presses save,
 and then it goes to her own Drive, named after the download with
 "- marked up" after it.
 
+**Two of those lines fill themselves in.** Marital Status and FA are
+columns she keeps on the processed tabs now, so there is no sense
+writing them again by hand. Each page of the download says which child
+it is about, in the line under the printed-at stamp, and that name is
+looked for across the division tabs: a page whose child is found prints
+"Marital Status: Married" and "FA: No", and every other line stays
+blank, which is the point of them. A child who is not on a tab, or a
+tab with neither column, simply prints the blank lines as before.
+
+Which line gets which is read off the line itself, by the words in
+front of its colon, so her wording stays hers: rename the line and the
+answer follows it.
+
 The wording and the size are hers, on the Settings sheet as **Basic Info
 Sheet Lines** (one line to a bar) and **Basic Info Sheet Size**. She can
 change them in the dialog for one batch, or save them as her own.

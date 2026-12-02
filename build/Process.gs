@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 a';
+var BUILD_ = '2026-12-02 b';
 
 var HEADERS = {};
 
@@ -930,6 +930,14 @@ function applicantColumns_(headers) {
 
   out.sent = at(function (k) { return /sent/.test(k) &&
     /(scheduling|letter|email|mail)/.test(k); });
+
+  /* What she writes on a basic info sheet by hand and is about to
+   * paste in instead: whether the parents are married, and whether
+   * there is a financial aid application. */
+  out.marital = at(function (k) { return /marital|married/.test(k); });
+  out.fa = at(function (k) {
+    return k === 'fa' || /financial aid|^fa /.test(k) || / fa$/.test(k);
+  });
 
   /* The parents. Numbered where they are numbered, and in the order
    * they appear where they are not, so the first name column goes with
@@ -1967,6 +1975,55 @@ function api_basicInfoSaveLines(text, size) {
 }
 
 /**
+ * What is already known about the children on a basic info sheet.
+ *
+ * The sheets come out of Ravenna with her lines blank underneath. Two
+ * of those lines she now keeps on the processed tabs, Marital Status
+ * and FA, so they can be printed in rather than written in. Everything
+ * else on the stamp stays empty, which is the point of it.
+ *
+ * Asked for by name, because that is all a PDF page gives: every
+ * division tab is looked through, and every form of a child's name on
+ * it is an answer to that name.
+ */
+function api_basicInfoFacts(names) {
+  const want = {};
+  (names || []).forEach(function (n) {
+    const name = trim_(n);
+    if (!name) return;
+    want[norm_(preferredName_(name))] = name;
+    want[norm_(name)] = name;
+  });
+  const out = {};
+  if (!Object.keys(want).length) return { facts: out };
+  SCHEDULING_LETTERS_.forEach(function (l) {
+    let read = null;
+    try {
+      read = applicantsRead_(l.key);
+    } catch (err) {
+      return;
+    }
+    if (!read.sheet) return;
+    const cols = read.cols;
+    if (cols.marital === -1 && cols.fa === -1) return;
+    read.rows.forEach(function (r) {
+      const facts = {
+        'marital status': cols.marital === -1 ? '' : trim_(r[cols.marital]),
+        fa: cols.fa === -1 ? '' : trim_(r[cols.fa])
+      };
+      if (!facts['marital status'] && !facts.fa) return;
+      applicantNamesOf_(r, cols).forEach(function (form) {
+        const key = norm_(form);
+        if (want[key] && !out[want[key]]) out[want[key]] = facts;
+        const said = norm_(preferredName_(form));
+        if (want[said] && !out[want[said]]) out[want[said]] = facts;
+      });
+    });
+  });
+  return { facts: out };
+}
+
+/**
  * A library, fetched by the script rather than by her browser.
  *
  * Only used where the school network will not reach the one it needs.
@@ -2090,15 +2147,33 @@ function showBasicInfoDialog() {
     'var box=p.getViewport({scale:1});' +
     'return p.getTextContent().then(function(t){' +
     'var low=box.height,left=box.width;' +
-    't.items.forEach(function(it){if(!(it.str||"").trim())return;' +
+    /* The child this page is about: the first line of real text under
+     * the printed-at line and the title at the very top. */
+    'var top=[];' +
+    't.items.forEach(function(it){var said=(it.str||"").trim();if(!said)return;' +
     'var y=it.transform[5],x=it.transform[4];' +
+    'if(y>box.height*0.9){top.push({y:y,x:x,said:said});}' +
     'if(y<box.height*0.08)return;' +
     'if(y>box.height*0.94)return;' +
     'if(y<low)low=y;if(x<left)left=x;});' +
-    'return {bottom:low,left:left,height:box.height,width:box.width};});}));});});}' +
+    'top.sort(function(a,b){return b.y-a.y||a.x-b.x;});' +
+    'var who="";' +
+    'top.forEach(function(one){if(who)return;' +
+    'if(/^\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}/.test(one.said))return;' +
+    'if(/print form|ravenna|^page |^\\d+\\/\\d+$/i.test(one.said))return;' +
+    'if(one.said.length<3||/[@0-9]/.test(one.said))return;' +
+    'who=one.said;});' +
+    'return {bottom:low,left:left,height:box.height,width:box.width,who:who};});}));});});}' +
 
-    'function stamp(bytes,want){var L=window.PDFLib;' +
-    'return room(bytes).then(function(where){' +
+    /* Her line with what is known after the colon, where anything is:
+     * "Marital Status: Married". The rest stay as she wrote them. */
+    'function filled(line,facts){if(!facts)return line;' +
+    'var at=line.indexOf(":");if(at===-1)return line;' +
+    'var label=line.slice(0,at).toLowerCase().replace(/[^a-z0-9]+/g," ").trim();' +
+    'var said=facts[label];' +
+    'return said?line.slice(0,at+1)+" "+said:line;}' +
+    'function stamp(f,want){var L=window.PDFLib;var bytes=f.bytes;' +
+    'return Promise.resolve(f.rooms).then(function(where){' +
     'return L.PDFDocument.load(bytes.slice(0)).then(function(doc){' +
     'return doc.embedFont(L.StandardFonts.Helvetica).then(function(font){' +
     'var pages=doc.getPages();' +
@@ -2116,7 +2191,8 @@ function showBasicInfoDialog() {
     'if(top<floor)top=floor;' +
     'if(top>page.getHeight()-72)top=page.getHeight()-72;' +
     'var x=Math.max(54,Math.min(seen.left,page.getWidth()*0.2));' +
-    'want.forEach(function(line,k){page.drawText(String(line),' +
+    'var facts=(window.__facts||{})[seen.who||""];' +
+    'want.forEach(function(line,k){page.drawText(String(filled(line,facts)),' +
     '{x:x,y:top-k*step,size:size,font:font,color:L.rgb(0,0,0)});});});' +
     'return doc.save();});});});}' +
 
@@ -2140,17 +2216,30 @@ function showBasicInfoDialog() {
     'for(var i=0;i<picked.length;i++){(function(file){' +
     'jobs.push(file.arrayBuffer().then(function(buf){' +
     'FILES.push({name:file.name,bytes:new Uint8Array(buf)});}));})(picked[i]);}' +
-    'Promise.all(jobs).then(redo).catch(fail);});}' +
+    'Promise.all(jobs).then(function(){' +
+    'return Promise.all(FILES.map(function(f){return room(f.bytes).then(function(r){' +
+    'f.rooms=r;f.who=r.map(function(one){return one.who;});});}));})' +
+    '.then(redo).catch(fail);});}' +
 
     'function redo(){if(!FILES.length||!READY)return;var want=lines();' +
     'if(!want.length){fail(new Error("Put at least one line in the box above."));return;}' +
     'say("out","<p class=\'muted\'>Marking them up...</p>");' +
-    'var jobs=FILES.map(function(f){return stamp(f.bytes,want).then(function(out){' +
+    'var who=[];' +
+    'FILES.forEach(function(f){(f.who||[]).forEach(function(n){' +
+    'if(n&&who.indexOf(n)===-1)who.push(n);});});' +
+    'if(who.length&&!window.__facts){' +
+    'google.script.run.withSuccessHandler(function(r){window.__facts=r.facts||{};' +
+    'redo();}).withFailureHandler(function(){window.__facts={};redo();})' +
+    '.api_basicInfoFacts(who);return;}' +
+    'var jobs=FILES.map(function(f){return stamp(f,want).then(function(out){' +
     'f.marked=out;return out;});});' +
     'Promise.all(jobs).then(function(all){' +
+    'var known=who.filter(function(n){return (window.__facts||{})[n];});' +
     'say("out","<div class=\'free\'><b>"+FILES.length+" file"+' +
-    '(FILES.length===1?"":"s")+" marked up.</b> This is the first page as it will ' +
-    'print. <button onclick=\'keep()\'>Save to my Drive</button></div>");' +
+    '(FILES.length===1?"":"s")+" marked up"+(who.length?", "+who.length+" sheet(s), "+' +
+    'known.length+" of them with a Marital Status or FA already on your sheet":"")+' +
+    '".</b> This is the first page as it will print. ' +
+    '<button onclick=\'keep()\'>Save to my Drive</button></div>");' +
     'return look(all[0]);}).catch(fail);}' +
 
     'function pick(n){SIZE=n;var kids=document.getElementById("sizes").children;' +

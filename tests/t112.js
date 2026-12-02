@@ -314,6 +314,35 @@ console.log('\nthe surname goes in, and into its own column where there is one')
   clearReadCache_();
 }
 
+console.log('\nwhat the basic info sheets already know');
+{
+  /* Marital Status and FA are hers to paste onto the processed tab;
+   * the sheets print with those two filled in and the rest blank. */
+  const t=ss.getSheetByName('Applications 5th-8th');
+  const wide=t.getLastColumn();
+  t.getRange(1,wide+1,1,2).setValues([['Marital Status','FA']]);
+  t.getRange(2,wide+1,1,2).setValues([['Married','No']]);
+  clearReadCache_();
+  const cols=applicantsRead_('5-8').cols;
+  ok(cols.marital===wide&&cols.fa===wide+1,'both columns are found');
+  const facts=api_basicInfoFacts(['Charlie Bergman','Nobody At All']).facts;
+  ok(facts['Charlie Bergman']['marital status']==='Married',
+     'Charlie is '+facts['Charlie Bergman']['marital status']);
+  ok(facts['Charlie Bergman'].fa==='No','with FA '+facts['Charlie Bergman'].fa);
+  ok(!facts['Nobody At All'],'and a child who is not on it has nothing');
+  /* The sheet says "Charles (Charlie) Bergman", which is what the PDF
+   * page says too, so either form finds him. */
+  const asPrinted=api_basicInfoFacts(['Charles (Charlie) Bergman']).facts;
+  ok(!!asPrinted['Charles (Charlie) Bergman'],
+     'the name as Ravenna prints it finds him as well');
+  global.__dialogs.length=0;
+  showBasicInfoDialog();
+  const dlg=String(global.__dialogs[0].html||'');
+  ok(/api_basicInfoFacts/.test(dlg),'the dialog asks for them');
+  ok(/function filled\(line,facts\)/.test(dlg),
+     'and fills in the line that matches, leaving the rest alone');
+}
+
 console.log('\nthe basic info sheets came along too');
 global.__dialogs.length=0;
 showBasicInfoDialog();
