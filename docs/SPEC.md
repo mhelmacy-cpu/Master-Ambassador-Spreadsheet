@@ -1833,7 +1833,16 @@ Drive is only ever added to, never tidied or emptied.
 
 Nothing about the page changes: it is the same PDF, one page of it, so
 she can write on it while she is on the telephone and print it
-afterwards. **A sheet already in the folder is left exactly as it is**
+afterwards.
+
+**Or a Google Doc to type on.** "Save as Google Docs to type on" makes
+one doc per child in the same folders, named the same way. The printed
+part of the Ravenna page goes in as a picture, cropped to where the
+printing stops, so nothing about how it was laid out can shift; her own
+lines go underneath it as text, with the relationship status and the FA
+already typed in. She types the tour, the interview and the assessment
+into it while she is on the telephone, and prints it. A doc already in
+the folder is left exactly as it is, the same as a sheet. **A sheet already in the folder is left exactly as it is**
 and reported as left alone, because the one in there may be the one she
 has been writing on. "Save the batch as one file" is still there for a
 single file of the lot.

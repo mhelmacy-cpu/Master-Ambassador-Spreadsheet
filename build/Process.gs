@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 f';
+var BUILD_ = '2026-12-02 g';
 
 var HEADERS = {};
 
@@ -392,6 +392,35 @@ function setSetting_(key, value) {
   s.getRange(at, 1, 1, 2).setValues([[key, value]]);
   clearReadCache_();
   return at;
+}
+
+/**
+ * The empty paragraph a cleared Body keeps, taken off the top.
+ *
+ * clear() does not leave a Document empty: one paragraph stays, above
+ * everything the script then appends. On an ordinary printout that is a
+ * blank first line and no worse. On a page laid out to the inch, like
+ * the name tags, it is what pushes the last row of the grid onto a
+ * second sheet, and a sheet of labels is thrown away over it.
+ *
+ * It can only go once something else is on the page, because a Document
+ * must always end with something, so this is called after the first
+ * thing is appended rather than straight after clear().
+ */
+function dropBlankTop_(body) {
+  try {
+    if (!body.getNumChildren || body.getNumChildren() < 2) return false;
+    const first = body.getChild(0);
+    if (!first.getType || first.getType() !== DocumentApp.ElementType.PARAGRAPH) {
+      return false;
+    }
+    if (trim_(first.getText())) return false;
+    body.removeChild(first);
+    return true;
+  } catch (err) {
+    // An older Document, or nothing there to take off. Never worth a stop.
+    return false;
+  }
 }
 
 /**
@@ -2131,13 +2160,17 @@ function basicInfoFolder_() {
  * said so: she writes on these while she is on the telephone, and a
  * sheet she has written on must never be written over.
  */
-function api_basicInfoSaveOne(name, b64, key) {
-  let folder = basicInfoFolder_();
+/** Her folder, or the division's folder inside it. */
+function basicInfoSubfolder_(key) {
+  const folder = basicInfoFolder_();
   const inside = BASIC_INFO_FOLDERS_[String(key || '')];
-  if (inside) {
-    const there = folder.getFoldersByName(inside);
-    folder = there.hasNext() ? there.next() : folder.createFolder(inside);
-  }
+  if (!inside) return folder;
+  const there = folder.getFoldersByName(inside);
+  return there.hasNext() ? there.next() : folder.createFolder(inside);
+}
+
+function api_basicInfoSaveOne(name, b64, key) {
+  const folder = basicInfoSubfolder_(key);
   const title = (trim_(name) || 'Basic info sheet') + '.pdf';
   const already = folder.getFilesByName(title);
   if (already.hasNext()) {
@@ -2148,6 +2181,53 @@ function api_basicInfoSaveOne(name, b64, key) {
   const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64),
     'application/pdf', title));
   return { url: file.getUrl(), name: title, folder: folder.getUrl(),
+    folderName: folder.getName(), already: false };
+}
+
+/**
+ * One child's sheet as a Google Doc, for typing on rather than writing.
+ *
+ * The page itself goes in as a picture, so nothing about how Ravenna
+ * laid it out can shift, and her own lines go underneath it as text
+ * she can type into while she is on the telephone. What is already
+ * known, the relationship status and the FA, is typed in for her.
+ *
+ * A doc of that name already in the folder is left exactly as it is:
+ * it is the one she has been working in.
+ */
+function api_basicInfoDoc(name, pngB64, lines, key) {
+  const folder = basicInfoSubfolder_(key);
+  const title = trim_(name) || 'Basic info sheet';
+  const already = folder.getFilesByName(title);
+  if (already.hasNext()) {
+    const one = already.next();
+    return { url: one.getUrl(), name: title, folder: folder.getUrl(),
+      folderName: folder.getName(), already: true };
+  }
+  const doc = DocumentApp.create(title);
+  const body = doc.getBody();
+  /* Letter paper with a small margin, so the page sits as wide as it
+   * can and prints at the size she is used to. */
+  body.setPageWidth(612).setPageHeight(792);
+  body.setMarginTop(24).setMarginBottom(24).setMarginLeft(24).setMarginRight(24);
+  dropBlankTop_(body);
+  const png = Utilities.newBlob(Utilities.base64Decode(String(pngB64 || '')),
+    'image/png', title + '.png');
+  const wide = 612 - 48;
+  const shown = body.appendImage(png);
+  const was = shown.getWidth() || wide;
+  const tall = shown.getHeight() || 0;
+  shown.setWidth(wide);
+  if (was && tall) shown.setHeight(Math.round(tall * (wide / was)));
+  (lines || []).forEach(function (line) {
+    const p = body.appendParagraph(String(line));
+    p.editAsText().setFontSize(13).setBold(false);
+  });
+  doc.saveAndClose();
+  try {
+    DriveApp.getFileById(doc.getId()).moveTo(folder);
+  } catch (err) { /* it stays in her Drive root, which is not a failure */ }
+  return { url: doc.getUrl(), name: title, folder: folder.getUrl(),
     folderName: folder.getName(), already: false };
 }
 
@@ -2350,6 +2430,7 @@ function showBasicInfoDialog() {
     'var h="<div class=\'free\'><b>"+FILES.length+" file"+' +
     '(FILES.length===1?"":"s")+" marked up.</b> This is the first page as it will ' +
     'print. <button onclick=\'eachOne()\'>Save one file per child</button>' +
+    '<button onclick=\'asDocs()\'>Save as Google Docs to type on</button>' +
     '<button class=\'ghost\' onclick=\'keep()\'>Save the batch as one file</button>";' +
     /* Which children it found on the processed tabs, and which it did
      * not, because a blank line on a printed sheet is otherwise the
@@ -2398,6 +2479,51 @@ function showBasicInfoDialog() {
     'one(i+1);}).api_basicInfoSaveOne(title,asText(bytes),f.__key||"");})' +
     '.catch(function(){bad++;one(i+1);});}' +
     'one(0);}' +
+    /* The same sheets as Google Docs: the page as a picture, so
+     * nothing about it shifts, and her lines under it as text she can
+     * type into. */
+    'function asDocs(){var all=[];' +
+    'FILES.forEach(function(f){var n=f.pageCount||(f.who||[]).length||1;' +
+    'for(var i=0;i<n;i++){all.push({f:f,page:i,who:(f.who||[])[i]||""});}});' +
+    'if(!all.length){fail(new Error("Nothing to save yet."));return;}' +
+    'var made=0,had=0,where="",name="",bad=0;var want=lines();' +
+    'function one(i){if(i>=all.length){' +
+    'say("done","<div class=\'free\'><b>"+made+" doc(s) made"+(had?", "+had+' +
+    '" already there and left alone":"")+(bad?", "+bad+" that would not save":"")+' +
+    '".</b><br>"+(where?"<a href=\'"+where+"\' target=\'_blank\'>Open "+esc(name)+' +
+    '"</a><br>":"")+"<span class=\'muted\'>Type on them there, then print.</span>' +
+    '</div>");return;}' +
+    'var it=all[i];' +
+    'say("done","<p class=\'muted\'>Making doc "+(i+1)+" of "+all.length+"...</p>");' +
+    'var f=(window.__facts||{})[it.who||""]||{};' +
+    'var title=it.who?((f.__name||it.who)+(f.__grade?" "+f.__grade:"")):' +
+    '((it.f.name||"Basic info sheet").replace(/\\.pdf$/i,"")+" page "+(it.page+1));' +
+    'picture(it.f,it.page).then(function(png){' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'if(r.already){had++;}else{made++;}where=r.folder;name=r.folderName;one(i+1);})' +
+    '.withFailureHandler(function(e){bad++;' +
+    'say("out","<div class=\'warn\'><b>"+esc(e&&e.message?e.message:e)+"</b></div>");' +
+    'one(i+1);}).api_basicInfoDoc(title,png,want.map(function(l){' +
+    'return filled(l,f);}),f.__key||"");})' +
+    '.catch(function(){bad++;one(i+1);});}' +
+    'one(0);}' +
+    /* The printed part of a page, as a picture: everything down to
+     * where the printing stops, and none of the white space under it. */
+    'function picture(f,i){var seen=(f.rooms||[])[i]||{};' +
+    'return window.pdfjsLib.getDocument({data:f.bytes.slice(0)}).promise' +
+    '.then(function(doc){return doc.getPage(i+1);}).then(function(page){' +
+    'var scale=2;var view=page.getViewport({scale:scale});' +
+    'var c=document.createElement("canvas");' +
+    'c.width=Math.ceil(view.width);c.height=Math.ceil(view.height);' +
+    'return page.render({canvasContext:c.getContext("2d"),viewport:view}).promise' +
+    '.then(function(){' +
+    'var keepTo=seen.bottom?Math.ceil((seen.height-seen.bottom+12)*scale):c.height;' +
+    'if(keepTo>c.height)keepTo=c.height;' +
+    'var cut=document.createElement("canvas");' +
+    'cut.width=c.width;cut.height=keepTo;' +
+    'cut.getContext("2d").drawImage(c,0,0);' +
+    'return cut.toDataURL("image/png").split(",")[1];});});}' +
+
     /* One page of a marked up file, as a file of its own, with nothing
      * about the page itself touched. */
     'function onePage(f,i){var L=window.PDFLib;' +

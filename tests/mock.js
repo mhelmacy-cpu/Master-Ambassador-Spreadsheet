@@ -390,6 +390,21 @@ function makeMock() {
           };
           return t;
         },
+        /* A picture on the page: what was put in, and how wide it was
+         * made, which is all a test needs to look at. */
+        appendImage: function (blob) {
+          const img = { image: true, type: blob && blob.getContentType ?
+            blob.getContentType() : '', bytes: blob && blob.getBytes ?
+            blob.getBytes().length : 0, w: 0, h: 0 };
+          global.__doc.push(img);
+          global.__kids.push({ kind: 'image', img: img });
+          return {
+            setWidth: function (w) { img.w = w; return this; },
+            setHeight: function (h) { img.h = h; return this; },
+            getWidth: function () { return img.w; },
+            getHeight: function () { return img.h; }
+          };
+        },
         setPageWidth: function (w) { global.__page.width = w; return body; },
         setPageHeight: function (h) { global.__page.height = h; return body; },
         setMarginTop: function (v) { global.__page.top = v; return body; },
@@ -403,7 +418,8 @@ function makeMock() {
           return 'https://docs.google.com/document/d/mock-' +
             String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
         },
-        getId: function () { return 'mock-doc'; },
+        getId: function () { return 'mock-doc-' +
+          String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-'); },
         getName: function () { return name; },
         saveAndClose: function () {}
       };
@@ -561,6 +577,19 @@ function makeMock() {
   };
   global.DriveApp = {
     createFile: function (blob) { return makeFile(blob, ''); },
+    getFileById: function (id) {
+      const file = {
+        id: id, folder: '',
+        getName: function () { return global.__docName || id; },
+        getUrl: function () { return 'https://drive.example/' + id; },
+        moveTo: function (folder) {
+          file.folder = folder.getName();
+          global.__drive.push(file);
+          return file;
+        }
+      };
+      return file;
+    },
     createFolder: function (name) { return makeFolder(name); },
     getFoldersByName: function (name) {
       return iterate(global.__folders[name] ? [global.__folders[name]] : []);

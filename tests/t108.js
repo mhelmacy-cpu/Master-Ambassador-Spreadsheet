@@ -116,6 +116,31 @@ console.log('\nthe folder they go in');
   clearReadCache_();
 }
 
+console.log('\nor a Google Doc to type on');
+{
+  const png=Utilities.base64Encode(Buffer.from('fake png bytes','utf8'));
+  global.__doc.length=0;
+  const doc=api_basicInfoDoc('Charlie Bergman 6th',png,
+    ['Marital Status: Married','Tour:','PI:','Assessment:','FA: No','SIB:','Notes'],
+    '5-8');
+  ok(doc.already===false&&doc.name==='Charlie Bergman 6th','made "'+doc.name+'"');
+  ok(doc.folderName==='Basic Info Sheets/5th-8th','in '+doc.folderName);
+  ok(/docs\.google\.com/.test(doc.url),'as a Google Doc: '+doc.url);
+  const body=global.__doc;
+  ok(body[0]&&body[0].image,'the page itself is in it as a picture');
+  ok(body[0].w===612-48,'as wide as the page, '+body[0].w+' points');
+  ok(body.slice(1).map(x=>x.t||x).join(' | ')===
+     'Marital Status: Married | Tour: | PI: | Assessment: | FA: No | SIB: | Notes',
+     'with her lines under it as text: '+body.slice(1).map(x=>x.t||x).join(' '));
+  ok(global.__page.width===612&&global.__page.height===792,
+     'on letter paper, '+global.__page.width+' by '+global.__page.height);
+  ok(global.__drive.some(f=>f.folder==='Basic Info Sheets/5th-8th'&&f.id),
+     'and it is moved into the folder with the rest');
+  /* The one she has been typing in is never written over. */
+  const again=api_basicInfoDoc('Charlie Bergman 6th',png,['Tour:'],'5-8');
+  ok(again.already===true,'made again, hers is left alone');
+}
+
 console.log('\nfetching a library when her network will not');
 global.__fetched.length=0;
 const code=api_basicInfoLibrary('pdflib');
