@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 e';
+var BUILD_ = '2026-12-02 f';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -10364,6 +10364,18 @@ var BASIC_INFO_FOLDERS_ = {
 function basicInfoFolder_() {
   const want = trim_(setting_('Basic Info Sheets Folder', 'Basic Info Sheets')) ||
     'Basic Info Sheets';
+  /* A link to a folder, or its id, means that folder and no other,
+   * which is the way to say which one when she has two of a name. */
+  const id = (/\/folders\/([a-zA-Z0-9_-]{15,})/.exec(want) || [])[1] ||
+    (/^[a-zA-Z0-9_-]{25,}$/.test(want) ? want : '');
+  if (id) {
+    try {
+      return DriveApp.getFolderById(id);
+    } catch (err) {
+      throw new Error('That folder link in Settings could not be opened. Check ' +
+        'Basic Info Sheets Folder. (' + err.message + ')');
+    }
+  }
   const found = DriveApp.getFoldersByName(want);
   if (found.hasNext()) return found.next();
   return DriveApp.createFolder(want);

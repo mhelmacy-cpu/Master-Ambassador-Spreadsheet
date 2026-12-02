@@ -541,7 +541,9 @@ function makeMock() {
       createFolder: function (want) { return makeFolder(name + '/' + want, name); },
       getParentName: function () { return inside || ''; },
       getUrl: function () { return 'https://drive.example/folder/' + name; },
-      getId: function () { return 'folder-' + name; },
+      getId: function () {
+        return 'folder-' + name.replace(/[^A-Za-z0-9]+/g, '') + 'xxxxxxxxxx';
+      },
       createFile: function (blob) { return makeFile(blob, name); },
       getFilesByName: function (want) {
         return iterate(global.__drive.filter(function (f) {
@@ -562,6 +564,13 @@ function makeMock() {
     createFolder: function (name) { return makeFolder(name); },
     getFoldersByName: function (name) {
       return iterate(global.__folders[name] ? [global.__folders[name]] : []);
+    },
+    getFolderById: function (id) {
+      const found = Object.keys(global.__folders).filter(function (name) {
+        return global.__folders[name].getId() === id;
+      })[0];
+      if (!found) throw new Error('No item with the given ID could be found: ' + id);
+      return global.__folders[found];
     }
   };
 

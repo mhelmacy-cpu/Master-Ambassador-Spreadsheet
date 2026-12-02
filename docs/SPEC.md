@@ -1824,6 +1824,13 @@ the Settings sheet) under a folder for their division: **5th-8th**,
 **1st-4th** or **Pre-K and K**. A child the tabs do not have goes in
 the folder itself.
 
+**The folders are made the first time she saves**, not when the script
+is pasted: "Basic Info Sheets" if she has no folder of that name, and a
+division folder inside it as each is first needed. A folder of that
+name she already has, anywhere in her Drive, is the one used; where she
+has two, pasting the folder's link into that setting says which. Her
+Drive is only ever added to, never tidied or emptied.
+
 Nothing about the page changes: it is the same PDF, one page of it, so
 she can write on it while she is on the telephone and print it
 afterwards. **A sheet already in the folder is left exactly as it is**

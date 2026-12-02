@@ -95,6 +95,23 @@ console.log('\nthe folder they go in');
     Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')));
   ok(other.folderName==='Admissions 2027-28',
      'the folder is hers to name: '+other.folderName);
+  /* A folder link in Settings means that folder and no other, for when
+   * she has two of a name. */
+  setSetting_('Basic Info Sheets Folder',
+    'https://drive.google.com/drive/folders/folder-Admissions202728xxxxxxxxxx');
+  clearReadCache_();
+  const linked=api_basicInfoSaveOne('Juno Park 3rd',
+    Utilities.base64Encode(Buffer.from('%PDF-1.4 pretend','utf8')));
+  ok(linked.folderName==='Admissions 2027-28',
+     'a link points at the one she means: '+linked.folderName);
+  setSetting_('Basic Info Sheets Folder',
+    'https://drive.google.com/drive/folders/notarealfolderidatallxxxx');
+  clearReadCache_();
+  let lost='';
+  try { api_basicInfoSaveOne('Nobody',Utilities.base64Encode(Buffer.from('x','utf8'))); }
+  catch(e){ lost=e.message; }
+  ok(/could not be opened/.test(lost),'and a link that is wrong says so: "'+
+     lost.slice(0,48)+'..."');
   setSetting_('Basic Info Sheets Folder','Basic Info Sheets');
   clearReadCache_();
 }
