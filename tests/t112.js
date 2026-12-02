@@ -320,7 +320,9 @@ console.log('\nwhat the basic info sheets already know');
    * the sheets print with those two filled in and the rest blank. */
   const t=ss.getSheetByName('Applications 5th-8th');
   const wide=t.getLastColumn();
-  t.getRange(1,wide+1,1,2).setValues([['Marital Status','FA']]);
+  /* Her sheet says Relationship Status; the printed line says Marital
+   * Status. Either name finds the other. */
+  t.getRange(1,wide+1,1,2).setValues([['Relationship Status','FA']]);
   t.getRange(2,wide+1,1,2).setValues([['Married','No']]);
   clearReadCache_();
   const cols=applicantsRead_('5-8').cols;
@@ -328,6 +330,8 @@ console.log('\nwhat the basic info sheets already know');
   const facts=api_basicInfoFacts(['Charlie Bergman','Nobody At All']).facts;
   ok(facts['Charlie Bergman']['marital status']==='Married',
      'Charlie is '+facts['Charlie Bergman']['marital status']);
+  ok(facts['Charlie Bergman']['relationship status']==='Married',
+     'under either name for the line');
   ok(facts['Charlie Bergman'].fa==='No','with FA '+facts['Charlie Bergman'].fa);
   ok(!facts['Nobody At All'],'and a child who is not on it has nothing');
   /* The sheet says "Charles (Charlie) Bergman", which is what the PDF

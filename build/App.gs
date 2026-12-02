@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 b';
+var BUILD_ = '2026-12-02 c';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -8249,7 +8249,9 @@ function applicantColumns_(headers) {
   /* What she writes on a basic info sheet by hand and is about to
    * paste in instead: whether the parents are married, and whether
    * there is a financial aid application. */
-  out.marital = at(function (k) { return /marital|married/.test(k); });
+  out.marital = at(function (k) {
+    return /marital|married|relationship/.test(k);
+  });
   out.fa = at(function (k) {
     return k === 'fa' || /financial aid|^fa /.test(k) || / fa$/.test(k);
   });
@@ -10284,11 +10286,18 @@ function api_basicInfoFacts(names) {
     const cols = read.cols;
     if (cols.marital === -1 && cols.fa === -1) return;
     read.rows.forEach(function (r) {
-      const facts = {
-        'marital status': cols.marital === -1 ? '' : trim_(r[cols.marital]),
-        fa: cols.fa === -1 ? '' : trim_(r[cols.fa])
-      };
-      if (!facts['marital status'] && !facts.fa) return;
+      const marital = cols.marital === -1 ? '' : trim_(r[cols.marital]);
+      const fa = cols.fa === -1 ? '' : trim_(r[cols.fa]);
+      if (!marital && !fa) return;
+      /* Under every name the line might go by, so the sheet can say
+       * Relationship Status and the printed line Marital Status, or
+       * the other way round, and they still find each other. */
+      const facts = {};
+      ['marital status', 'marital', 'relationship status', 'relationship',
+        'married'].forEach(function (k) { if (marital) facts[k] = marital; });
+      ['fa', 'financial aid', 'f a'].forEach(function (k) {
+        if (fa) facts[k] = fa;
+      });
       applicantNamesOf_(r, cols).forEach(function (form) {
         const key = norm_(form);
         if (want[key] && !out[want[key]]) out[want[key]] = facts;

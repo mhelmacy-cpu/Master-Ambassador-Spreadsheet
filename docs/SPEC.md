@@ -1826,8 +1826,10 @@ blank, which is the point of them. A child who is not on a tab, or a
 tab with neither column, simply prints the blank lines as before.
 
 Which line gets which is read off the line itself, by the words in
-front of its colon, so her wording stays hers: rename the line and the
-answer follows it.
+front of its colon, so her wording stays hers. The two go by any of
+their names at either end: a column called **Relationship Status**,
+Marital Status or Married fills a line called either, and FA or
+Financial Aid likewise.
 
 The wording and the size are hers, on the Settings sheet as **Basic Info
 Sheet Lines** (one line to a bar) and **Basic Info Sheet Size**. She can
