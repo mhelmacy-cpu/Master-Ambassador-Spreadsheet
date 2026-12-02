@@ -1131,6 +1131,12 @@ something that is not a name at all, which is what "Parent of Robin
 Chen" is, is left exactly as she typed it. A couple who go by one line
 can still be typed as one, with the second pair left empty.
 
+**The paragraph about a delay in returning a call is in italics** in
+the email. It is marked `{i}...{/i}` in the letter, which the plain
+text version drops and the email turns into italics, after everything
+she wrote has been escaped: those are the only tags that can come out
+of a letter.
+
 **The hours in the letter are the Calling Hours settings**, written
 the way she writes them ("9:30AM-5:00PM"), so the letter can never
 promise an hour the send times would not use.

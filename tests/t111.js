@@ -240,7 +240,13 @@ console.log('\nthe letter as she writes it');
      /272 Sixth Avenue/.test(said)&&/New York, NY 10014/.test(said)&&
      /\(212\) 477-5316 x298/.test(said)&&/mhelmacy@lrei\.org/.test(said)&&
      /www\.lrei\.org/.test(said),'with every line of it');
+  ok(said.indexOf('{i}')===-1&&said.indexOf('{/i}')===-1,
+     'and no marks of its own are left in the words');
   const html=schedulingHtml_(fam,'5-8');
+  ok(/<em>Due to a large influx of applications/.test(html)&&
+     /promptly as possible\.<\/em>/.test(html),
+     'that paragraph is in italics in the email');
+  ok((html.match(/<em>/g)||[]).length===1,'and nothing else is');
   ok(/<a href="https:\/\/www\.lrei\.org">www\.lrei\.org<\/a>/.test(html),
      'the website is a link in the email');
   ok(/<a href="mailto:mhelmacy@lrei\.org">/.test(html),'and so is her address');

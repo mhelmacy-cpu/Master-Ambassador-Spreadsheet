@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-01 m';
+var BUILD_ = '2026-12-02 a';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -7794,9 +7794,11 @@ function schedulingBody_(admissions, event) {
       ' at your earliest convenience. Given the complexity of scheduling, phone contact ' +
       'is the preferred method for scheduling appointments.',
     '',
-    'Due to a large influx of applications, there may be a brief delay in my returning ' +
-      'your call should I miss you on the first attempt, but I will follow up as ' +
-      'promptly as possible.',
+    /* In italics in the email itself: {i} and {/i} mark it, and the
+     * plain text version simply drops them. */
+    '{i}Due to a large influx of applications, there may be a brief delay in my ' +
+      'returning your call should I miss you on the first attempt, but I will follow ' +
+      'up as promptly as possible.{/i}',
     '',
     'As a reminder, notifications regarding admissions decisions will be sent via email ' +
       'from ' + admissions + '.',
@@ -8697,7 +8699,13 @@ function callingHoursWords_() {
   return tight(from) + '-' + tight(to);
 }
 
-function schedulingText_(family, key) {
+/**
+ * The letter with her names in it, the italic marks still in place.
+ *
+ * Only the email itself can show italics, so the marks are carried
+ * this far and taken out, or turned into italics, by whoever is asking.
+ */
+function schedulingFilled_(family, key) {
   return String(schedulingLetter_(key).body)
     .split('{hours}').join(callingHoursWords_())
     .split('{parents}').join(parentFirstNames_(family))
@@ -8706,11 +8714,20 @@ function schedulingText_(family, key) {
     .split('{signature}').join(emailSignature_());
 }
 
+function schedulingText_(family, key) {
+  return schedulingFilled_(family, key).split('{i}').join('').split('{/i}').join('');
+}
+
 /** The same letter as the mail body, her line breaks kept. */
 function schedulingHtml_(family, key) {
+  /* Escaped first, so what she wrote is text and nothing else, and the
+   * marks turned into italics after: they are the only tags that can
+   * come out of this. */
+  const said = linkify_(escapeHtml_(schedulingFilled_(family, key)))
+    .split('{i}').join('<em>')
+    .split('{/i}').join('</em>');
   return '<div style="' + MAIL_STYLE_ + '">' +
-    linkify_(escapeHtml_(schedulingText_(family, key))).split('\n').join('<br>') +
-    '</div>';
+    said.split('\n').join('<br>') + '</div>';
 }
 
 /**
