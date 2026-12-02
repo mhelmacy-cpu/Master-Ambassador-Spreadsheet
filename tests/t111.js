@@ -211,6 +211,18 @@ console.log('\nthe relationship status and the FA come across too');
     'Reed, Opal\tK\tNo\tNo\tSeparated\tYes\tJo Reed\tJo\tjo@example.com')[0];
   ok(many.marital==='Separated','the status is still found: '+many.marital);
   ok(many.fa==='','and the FA is left for the headers to settle, not guessed');
+  /* Where she really keeps them: on the end of the row, after the
+   * parents. The cells past the last address are looked at first. */
+  const ended=parseApplicants_('Walsh, Francesca\t7\tPS 89\tK-6\tJanine Walsh\t'+
+    'Janine\tjanine@example.com\tCormac Walsh\tCormac\tcormac@example.com\t'+
+    'Married\tYes')[0];
+  ok(ended.marital==='Married'&&ended.fa==='Yes',
+     'at the end of the row: '+ended.marital+', FA '+ended.fa);
+  ok(ended.parent2==='Cormac Walsh','with both parents still read: '+ended.parent2);
+  const cluttered=parseApplicants_('Reed, Opal\tK\tNo\tNo\tNo\tThe Little School\t'+
+    'Pre-K\tJo Reed\tJo\tjo@example.com\tSeparated\tYes')[0];
+  ok(cluttered.fa==='Yes',
+     'and the yes and no cells in the middle are passed over: FA '+cluttered.fa);
   const headed=parseApplicants_(
     ['Applicant Name\tGrade\tIs Sibling\tApplying for FA\tRelationship Status\t'+
      'Parent 1 Name\tParent 1 Email',

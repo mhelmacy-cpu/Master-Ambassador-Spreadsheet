@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 i';
+var BUILD_ = '2026-12-02 j';
 
 var HEADERS = {};
 
@@ -1923,10 +1923,23 @@ function parseApplicants_(text) {
      * aid application: a status is one of the words a status is, and FA
      * is a yes or a no, taken only where the row has exactly one of
      * them to take, so "Is Sibling: No" is never read as it. */
-    let marital = '';
-    cells.forEach(function (c) { if (!marital && looksLikeStatus_(c)) marital = c; });
-    const yesno = cells.filter(looksLikeYesNo_);
-    const fa = yesno.length === 1 ? yesno[0] : '';
+    /* She keeps them at the end of the row, after the parents, so the
+     * cells past the last address are looked at first; anywhere else
+     * on the row is the fallback. */
+    let lastMail = -1;
+    cells.forEach(function (c, i) { if (isEmail(c)) lastMail = i; });
+    const tail = lastMail === -1 ? [] : cells.slice(lastMail + 1);
+    const pickStatus = function (list) {
+      let found = '';
+      list.forEach(function (c) { if (!found && looksLikeStatus_(c)) found = c; });
+      return found;
+    };
+    const pickYesNo = function (list) {
+      const said = list.filter(looksLikeYesNo_);
+      return said.length === 1 ? said[0] : '';
+    };
+    const marital = pickStatus(tail) || pickStatus(cells);
+    const fa = pickYesNo(tail) || pickYesNo(cells);
     out.push({
       student: student, grade: grade,
       parent1: (parents[0] || {}).name || '', email1: (parents[0] || {}).email || '',
