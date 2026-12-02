@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 h';
+var BUILD_ = '2026-12-02 i';
 
 var HEADERS = {};
 
@@ -929,6 +929,26 @@ function shortGrade_(grade) {
   return said.replace(/\s*Grade$/i, '');
 }
 
+/* What a relationship status says on her sheet. Hers to add to: the
+ * list is only used to pick the cell out of a pasted row, and anything
+ * she types into the column herself is read whatever it says. */
+var RELATIONSHIP_WORDS_ = ['married', 'divorced', 'separated', 'single',
+  'partnered', 'widowed', 'remarried', 'never married', 'domestic partnership',
+  'domestic partners', 'civil union', 'cohabiting', 'engaged', 'unmarried'];
+
+/** Is this cell a relationship status, and not something else? */
+function looksLikeStatus_(text) {
+  const t = norm_(text);
+  if (!t) return false;
+  return RELATIONSHIP_WORDS_.indexOf(t) !== -1;
+}
+
+/** "Yes" or "No", and nothing else. */
+function looksLikeYesNo_(text) {
+  const t = norm_(text);
+  return t === 'yes' || t === 'no' || t === 'y' || t === 'n';
+}
+
 /** A header, as plainly as it can be compared. */
 function headerKey_(h) {
   return String(h == null ? '' : h).toLowerCase()
@@ -1696,6 +1716,8 @@ function api_schedulingAddToSheet(fields, key) {
           put(bit[0], bit[1]);
         });
         put(cols.grade, f.grade);
+        put(cols.marital, f.marital);
+        put(cols.fa, f.fa);
         const wide = Math.max(read.sheet.getLastColumn(), line.length, 1);
         for (let k = 0; k < wide; k++) { if (line[k] === undefined) line[k] = ''; }
         read.sheet.getRange(at, 1, 1, wide).setValues([line.slice(0, wide)]);
@@ -1724,6 +1746,13 @@ function api_schedulingAddToSheet(fields, key) {
             read.sheet.getRange(at, slot.email + 1).setValue(mail);
           }
         };
+        /* The two she keeps beside them: filled in where the cell is
+         * empty, never written over where she has put something. */
+        [[cols.marital, f.marital], [cols.fa, f.fa]].forEach(function (one) {
+          if (one[0] === -1 || !trim_(one[1])) return;
+          if (trim_(line[one[0]])) return;
+          read.sheet.getRange(at, one[0] + 1).setValue(trim_(one[1]));
+        });
         const full = [];
         [[f.parent1, f.email1], [f.parent2, f.email2]].forEach(function (pair) {
           const who = trim_(pair[0]);
@@ -1753,6 +1782,8 @@ function api_schedulingAddToSheet(fields, key) {
   put('Parent 1 Email', f.email1);
   put('Parent 2 Name', f.parent2);
   put('Parent 2 Email', f.email2);
+  put('Relationship Status', f.marital);
+  put('FA', f.fa);
   const at = Math.max(s.getLastRow(), 1) + 1;
   s.getRange(at, 1, 1, Math.max(s.getLastColumn(), HEADERS[N].length))
     .setValues([row.slice(0, Math.max(s.getLastColumn(), HEADERS[N].length))]);
@@ -1820,7 +1851,9 @@ function parseApplicants_(text) {
       out.push({
         student: name, grade: cols.grade === -1 ? '' : trim_(r[cols.grade]),
         parent1: (who[0] || {}).name || '', email1: (who[0] || {}).email || '',
-        parent2: (who[1] || {}).name || '', email2: (who[1] || {}).email || ''
+        parent2: (who[1] || {}).name || '', email2: (who[1] || {}).email || '',
+        marital: cols.marital === -1 ? '' : trim_(r[cols.marital]),
+        fa: cols.fa === -1 ? '' : trim_(r[cols.fa])
       });
     });
     return out;
@@ -1886,10 +1919,19 @@ function parseApplicants_(text) {
      * reads like a row about a child: a name, and something else
      * beside it. A sentence pasted in by mistake is neither. */
     if (!parents.length && !(cells.length > 1 && looksLikePerson_(student))) return;
+    /* Whether the parents are married, and whether there is a financial
+     * aid application: a status is one of the words a status is, and FA
+     * is a yes or a no, taken only where the row has exactly one of
+     * them to take, so "Is Sibling: No" is never read as it. */
+    let marital = '';
+    cells.forEach(function (c) { if (!marital && looksLikeStatus_(c)) marital = c; });
+    const yesno = cells.filter(looksLikeYesNo_);
+    const fa = yesno.length === 1 ? yesno[0] : '';
     out.push({
       student: student, grade: grade,
       parent1: (parents[0] || {}).name || '', email1: (parents[0] || {}).email || '',
-      parent2: (parents[1] || {}).name || '', email2: (parents[1] || {}).email || ''
+      parent2: (parents[1] || {}).name || '', email2: (parents[1] || {}).email || '',
+      marital: marital, fa: fa
     });
   });
   return out;
@@ -3044,6 +3086,7 @@ function pastedApplicants_(text) {
       student: one.student, grade: one.grade,
       parent1: one.parent1, email1: one.email1,
       parent2: one.parent2, email2: one.email2,
+      marital: one.marital || '', fa: one.fa || '',
       key: key, where: '', trouble: ''
     };
     if (!key) {
@@ -3223,12 +3266,14 @@ function showPasteDialog() {
     'return t.rows+" onto "+esc(t.tab);}).join(", ");}' +
     'h+=".</div>";' +
     'h+="<div class=\'out\'><table class=\'saw\'><tr><th>Student</th><th>Grade</th>' +
-    '<th>Parents</th><th>Goes on</th></tr>";' +
+    '<th>Parents</th><th>Status / FA</th><th>Goes on</th></tr>";' +
     'r.forEach(function(x){' +
     'h+="<tr><td>"+esc(x.student)+"</td><td>"+esc(x.grade)+"</td><td>"+' +
     'esc([x.parent1,x.parent2].filter(Boolean).join(" and ")||"nobody")+' +
     '"<br><span class=\'muted\'>"+esc([x.email1,x.email2].filter(Boolean).join(", ")||' +
-    '"no email")+"</span></td>"+(x.where?"<td>"+esc(x.where)+"</td>":' +
+    '"no email")+"</span></td>"+' +
+    '"<td>"+esc([x.marital,x.fa?("FA "+x.fa):""].filter(Boolean).join(", ")||"-")+' +
+    '"</td>"+(x.where?"<td>"+esc(x.where)+"</td>":' +
     '"<td class=\'bad\'>"+esc(x.trouble)+"</td>")+"</tr>";});' +
     'h+="</table></div>";' +
     'document.getElementById("out").innerHTML=h;}' +

@@ -1070,6 +1070,16 @@ where Ravenna wrote it "Walsh, Francesca", and the grade is the first
 cell that is a grade on its own, so the "K-6" of grades attended at
 their last school is not mistaken for one.
 
+**The relationship status and the FA come across with them.** A pasted
+row carries them into their columns on the processed tab, so the thing
+she pastes once is the thing the printed sheet reads later. With the
+header row copied they are exact. Without it, a status is one of the
+words a status is (married, divorced, separated, single, partnered,
+widowed and the rest), and the FA is a yes or a no taken only where
+the row has exactly one to take, so "Is Sibling: No" is never read as a
+financial aid application. A cell she has already filled in or
+corrected is never written over.
+
 **The order of the columns is hers to change.** On the sheet nothing
 is read by position at all, and a numbered parent keeps their number
 wherever their columns are moved to, so Parent 2 sitting left of Parent

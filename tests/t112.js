@@ -314,6 +314,32 @@ console.log('\nthe surname goes in, and into its own column where there is one')
   clearReadCache_();
 }
 
+console.log('\nthe status and the FA land in their columns');
+{
+  const mine=ss.insertSheet('Applications Lower');
+  mine.getRange(1,1,1,7).setValues([['Applicant Name','Grade Applying To',
+    'Relationship Status','Applying for FA','Parent 1 Name','Parent 1 Email','Notes']]);
+  setSetting_('Applicants Tab 1-4','Applications Lower');
+  clearReadCache_();
+  const cols=applicantsRead_('1-4').cols;
+  ok(cols.marital===2&&cols.fa===3,
+     '"Relationship Status" and "Applying for FA" are both found');
+  api_pasteApplicants('Okafor, Nina\t3\tMarried\tYes\tAda Okafor\tAda\tada9@example.com');
+  clearReadCache_();
+  const row=mine.getRange(2,1,1,7).getValues()[0].map(String);
+  ok(row[2]==='Married'&&row[3]==='Yes',
+     'and the paste puts them in: '+row.slice(0,4).join(' | '));
+  /* Pasted again with something else in them, hers is kept. */
+  mine.getRange(2,3).setValue('Divorced');
+  clearReadCache_();
+  api_pasteApplicants('Okafor, Nina\t3\tMarried\tYes\tAda Okafor\tAda\tada9@example.com');
+  clearReadCache_();
+  ok(String(mine.getRange(2,3).getValue())==='Divorced',
+     'a cell she has corrected is never written over');
+  setSetting_('Applicants Tab 1-4','');
+  clearReadCache_();
+}
+
 console.log('\nwhat the basic info sheets already know');
 {
   /* Marital Status and FA are hers to paste onto the processed tab;

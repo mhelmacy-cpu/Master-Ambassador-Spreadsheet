@@ -195,6 +195,30 @@ console.log('\nthe grade, not the grades they have been at their last school');
        line.split('\t')[3]+'"');
   });
 
+console.log('\nthe relationship status and the FA come across too');
+{
+  const one=parseApplicants_(
+    'Okafor, Nina\t6\tMarried\tYes\tAda Okafor\tAda\tada@example.com')[0];
+  ok(one.marital==='Married','the status is read: '+one.marital);
+  ok(one.fa==='Yes','and the FA: '+one.fa);
+  const two=parseApplicants_(
+    'Park, Juno\t5\tDivorced\tNo\tRosa Park\tRosa\trosa@example.com')[0];
+  ok(two.marital==='Divorced'&&two.fa==='No',
+     'whichever they say: '+two.marital+', FA '+two.fa);
+  /* A row with several yes and no cells on it is not guessed at: Is
+   * Sibling and Is Legacy are not a financial aid application. */
+  const many=parseApplicants_(
+    'Reed, Opal\tK\tNo\tNo\tSeparated\tYes\tJo Reed\tJo\tjo@example.com')[0];
+  ok(many.marital==='Separated','the status is still found: '+many.marital);
+  ok(many.fa==='','and the FA is left for the headers to settle, not guessed');
+  const headed=parseApplicants_(
+    ['Applicant Name\tGrade\tIs Sibling\tApplying for FA\tRelationship Status\t'+
+     'Parent 1 Name\tParent 1 Email',
+     'Opal Reed\tK\tNo\tYes\tSeparated\tJo Reed\tjo@example.com'].join('\n'))[0];
+  ok(headed.fa==='Yes'&&headed.marital==='Separated',
+     'with the header row copied, both are exact: FA '+headed.fa+', '+headed.marital);
+}
+
 console.log('\nwhatever her sheet calls the parent columns');
 [['numbered with a slash',
   ['Student Name','Grade','Parent/Guardian 1 Name','Parent/Guardian 1 Email',
