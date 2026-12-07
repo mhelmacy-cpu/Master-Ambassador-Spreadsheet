@@ -75,16 +75,64 @@ ok(lines.some(t=>t==='Nothing to bring down. You can go to your locker after the
    'and the locker line, unchanged');
 ok(lines.filter(t=>/Nothing to bring down/.test(t)).every(o=>true),'still on every slip');
 
-console.log('\nthe last line on a slip is a thank you, in italics');
-const cheers=global.__doc.filter(o=>/[!]  .$/.test(String(o.t||'')));
-ok(cheers.length===slips.length,'one per slip, '+cheers.length+' of them');
-ok(cheers.every(o=>o.i&&!o.b),'italic, and not bold like an instruction');
-ok(cheers.some(o=>String(o.t).indexOf('Have a great tour!')===0),'a guide: "'+
-   (cheers.filter(o=>/great tour/.test(String(o.t)))[0]||{}).t+'"');
-ok(cheers.some(o=>/on the panel!/.test(String(o.t))),'the panel: "'+
-   (cheers.filter(o=>/on the panel!/.test(String(o.t)))[0]||{}).t+'"');
-ok(cheers.every(o=>(String(o.t).match(/!/g)||[]).length===1),
+console.log('\nthe date shares its line with the stars and a thank you');
+const dates=global.__doc.filter(o=>/^Wednesday, October 7/.test(String(o.t||'')));
+ok(dates.length===slips.length,'one such line per slip, '+dates.length+' of them');
+const open=String.fromCharCode(9734),speck=String.fromCharCode(183);
+const marks=t=>(String(t).match(new RegExp('['+star+open+speck+']','g'))||[]).length;
+ok(dates.every(o=>/!$|![ ]*[^a-z]*$/.test(String(o.t))),'the thank you last: "'+
+   dates[0].t.replace(/ {2,}/g,'  ')+'"');
+ok(dates.every(o=>(o.runs||[]).some(r=>r.italic===true)),
+   'said in italics, and not bold like an instruction');
+ok(dates.every(o=>(o.runs||[]).some(r=>r.bold===false)),'nor bold');
+ok(dates.some(o=>/Have a great tour!/.test(String(o.t))),'a guide: "'+
+   (dates.filter(o=>/great tour/.test(String(o.t)))[0]||{}).t
+     .replace(/ {2,}/g,'  ')+'"');
+ok(dates.some(o=>/on the panel!/.test(String(o.t))),'the panel is thanked too');
+ok(dates.every(o=>(String(o.t).match(/!/g)||[]).length===1),
    'one exclamation mark on a slip, not three');
+ok(dates.every(o=>o.size===9.5),'the date itself still small and grey');
+
+console.log('\nand the empty half of the box is a scattering of stars');
+ok(dates.every(o=>marks(o.t)>=5),'stars between the two, '+marks(dates[0].t)+
+   ' of them');
+ok(dates.every(o=>(o.runs||[]).filter(r=>r.size).length>=5),
+   'each one sized on its own');
+const sizes=[].concat.apply([],dates.map(o=>(o.runs||[]).filter(r=>r.size)
+  .map(r=>r.size)));
+ok(Math.min.apply(null,sizes)<=8&&Math.max.apply(null,sizes)>=12,
+   'some of them small and some large: '+Math.min.apply(null,sizes)+'pt to '+
+   Math.max.apply(null,sizes)+'pt');
+ok(Math.max.apply(null,sizes)<=12,
+   'none of them taller than the line, which would cost a sheet of paper');
+ok(dates.some(o=>o.t.indexOf(open)!==-1),'the large ones open, as on a star chart');
+ok(dates.some(o=>o.t.indexOf(speck)!==-1),'with specks between them');
+const faint=[].concat.apply([],dates.map(o=>(o.runs||[]).filter(r=>r.color)
+  .map(r=>r.color)));
+ok(new Set(faint).size>1,'and not all one colour: '+
+   Array.from(new Set(faint)).join(' '));
+ok(dates[0].t!==dates[1].t,'no two slips scatter the same way');
+
+console.log('\nthe white space at the foot of a page is filled, never a cut line');
+{
+  const starry=t=>/^[ ]*[\u00b7\u2605\u2606][ \u00b7\u2605\u2606]*$/.test(String(t));
+  const kids=global.__kids.filter(k=>!k.cell);
+  const all=kids.filter(k=>!k.table&&!k.brk&&starry(k.t||''));
+  const first=kids.indexOf(all[0]),box1=kids.findIndex(k=>k.table);
+  ok(first<box1,'a line of them across the top, under the title');
+  const sky=all.slice(1);
+  ok(sky.length>=4,sky.length+' more lines in the white space lower down');
+  const after=k=>kids[kids.indexOf(k)+1];
+  ok(sky.every(k=>{const n=after(k);
+     return !n||n.brk||starry(n.t||'')||(!n.table&&!trim_(String(n.t||'')));}),
+     'every one of them at the foot of a page, below the last box');
+  ok(!sky.some(k=>{const n=after(k);return n&&n.table;}),
+     'never between two boxes, where she cuts');
+  ok(sky.every(k=>(k.runs||[]).length>=5),'each line a handful of stars');
+  ok(new Set(all.map(k=>k.t)).size===all.length,'no two lines alike');
+  ok(sky.some(k=>/^ {10,}/.test(String(k.t))),
+     'and they do not all start at the margin');
+}
 
 console.log('\nthe box is coloured by the job, so a pile sorts itself');
 const boxes=global.__docTables;

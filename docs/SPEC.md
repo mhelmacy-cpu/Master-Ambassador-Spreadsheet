@@ -1333,22 +1333,43 @@ morning before they reach the printer.
   button is only a way of having it without sending anything.
 
       *  AURELIA WALKER   (CCM - Marco)  *
-      Wednesday, October 7
+      Wednesday, October 7   * . *    Have a great tour!  * *
       * Tour Guide for Visitor 1, with Charlotte Schwartz
       Cafeteria 8:25 AM. Back in class by 9:05 AM.
       Nothing to bring down. You can go to your locker after the tour.
-      Have a great tour!  *
 
   **They are meant to be looked at.** A slip goes on a locker door among
   everything else taped to one, and a plain box of bold text is easy to
   walk past, so: a star either side of the name, which is set larger and
   in colour; a star for a bullet on the job itself; the date and the line
   about the locker smaller and grey, because they are the same every
-  week; and a last line, in italics, that is the only thing on the slip
-  that is not an instruction. A guide reads *Have a great tour!*, the
-  panel *Thank you for being on the panel!*, the door *Thank you for
-  being the first face they see!* and somebody taking a family at the end
-  *Thank you for taking them on!*
+  week; and a thank you, in italics, the only thing on the slip that is
+  not an instruction. A guide reads *Have a great tour!*, the panel
+  *Thank you for being on the panel!*, the door *Thank you for being the
+  first face they see!* and somebody taking a family at the end *Thank
+  you for taking them on!*
+
+  **The date, the stars and the thank you share one line.** The right
+  half of that line is empty on every slip there has ever been, which is
+  where the stars go; and the thank you sits on the end of it rather than
+  on a line of its own because that is what keeps a morning of slips on
+  the same five sheets of paper it always took. Five lines, as before.
+
+  **The stars are scattered, not spaced.** A field of them is a few large
+  and open, more of them small and solid, specks between, the gaps
+  uneven, and no two slips alike: a plate of the Pleiades rather than a
+  row of asterisks. Each is sized and coloured on its own, some in the
+  slip's colour and some in grey. The scattering comes from the slip's
+  place in the pile and the length of the name, never from
+  `Math.random()`, so a reprint at eight o'clock is the print she had at
+  four. **Nothing inside a box stands taller than 12 point**, because a
+  star taller than its line grows the slip, and a slip that grows costs
+  her another sheet of paper.
+
+  **The white space at the foot of a page is filled**, with up to four
+  wide lines of stars, each starting somewhere else across the page. They
+  go below the last box on a page, never between two boxes, where she
+  cuts. The title has a line of them under it too.
 
   **The box is coloured by the job**: guides blue, the panel green, the
   door orange, a hand-off purple. It is decoration first, but a printed
@@ -1362,11 +1383,13 @@ morning before they reach the printer.
 
   **No slip is cut in half by the end of a page.** Google does not tell a
   script where a Doc will break, so each slip's height is worked out
-  before it is laid down - the name line, the lines of job, the smaller
-  lines, a hand-off at two lines because it always wraps, the padding and
-  the blank line between boxes - and a slip that would hang off the
-  bottom starts the next page whole. They are printed to be cut up, and
-  half a slip is no use to the child whose locker it is.
+  before it is laid down - a line stands about half as tall again as its
+  type, a hand-off runs to two lines because it always wraps, and then
+  the padding, the border and the small blank paragraph between boxes -
+  and a slip that would hang off the bottom starts the next page whole.
+  They are printed to be cut up, and half a slip is no use to the child
+  whose locker it is. The arithmetic was checked against the real thing:
+  a slip measures 110 points and a page holds five.
 
   **A tour guide is told who they are walking with**, on the slip and in
   their own email, because finding out in the cafeteria on the morning is

@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-07 a';
+var BUILD_ = '2026-12-07 b';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -6215,10 +6215,79 @@ function lockerSlipData_(dateVal) {
  * plain ASCII corrupts on the way in.
  * --------------------------------------------------------- */
 
-var SLIP_GLYPHS_ = { star: 9733, openStar: 9734, dot: 8226 };
+var SLIP_GLYPHS_ = { star: 9733, openStar: 9734, dot: 183, round: 8226 };
 
 function glyph_(name) {
   return String.fromCharCode(SLIP_GLYPHS_[name] || 42);
+}
+
+/**
+ * The same scattering every time, from a number.
+ *
+ * Math.random() would give her a different page each time she printed
+ * the same morning, and a reprint at eight o'clock should be the print
+ * she had at four.
+ */
+function starRand_(seed) {
+  let s = (Math.abs(Math.round(seed)) % 2147483646) + 1;
+  return function () { s = (s * 16807) % 2147483647; return s / 2147483647; };
+}
+
+/**
+ * A scattering of stars, laid out the way they fall on an old plate of
+ * the Pleiades: a few large and open, more of them small and solid,
+ * specks between, and the gaps uneven.
+ *
+ * Handed back as the line and the runs inside it, because each star is
+ * sized and coloured on its own.
+ */
+function starField_(seed, count, indent, cap) {
+  const r = starRand_(seed);
+  const top = cap || 17;
+  let text = new Array(Math.max(0, indent || 0) + 1).join(' ');
+  const runs = [];
+  for (let i = 0; i < count; i++) {
+    if (i) text += new Array(2 + Math.floor(r() * 5)).join(' ');
+    const roll = r();
+    const big = roll > 0.82;
+    const speck = roll > 0.52 && roll <= 0.68;
+    const g = big ? glyph_('openStar') : speck ? glyph_('dot') : glyph_('star');
+    /* Nothing inside a box is allowed to stand taller than the line it
+     * sits on, or the slip grows and the morning takes another sheet of
+     * paper. The large ones belong at the foot of a page, where the
+     * room is free. */
+    const size = Math.min(top, big ? 13 + Math.round(r() * 4)
+      : speck ? 9 + Math.round(r() * 3)
+      : 6 + Math.round(r() * 4));
+    runs.push({ start: text.length, end: text.length + g.length - 1,
+      size: size, faint: r() < 0.4 });
+    text += g;
+  }
+  return { text: text, runs: runs };
+}
+
+/**
+ * Stars on the end of a line that is already written, or on a line of
+ * their own. Anything already on the paragraph keeps its own look: only
+ * the stars are touched.
+ */
+function starsOnto_(para, seed, count, ink, indent, base, cap) {
+  const was = String(para.getText ? para.getText() : '');
+  const field = starField_(seed, count, indent, cap);
+  const at = was.length;
+  para.setText(was + field.text);
+  const t = para.editAsText();
+  /* A size for the whole line, set once there is something on the line
+   * to set it on: an empty paragraph has no text to give a size to. */
+  if (base) t.setFontSize(base);
+  field.runs.forEach(function (run) {
+    t.setFontSize(at + run.start, at + run.end, run.size);
+    t.setForegroundColor(at + run.start, at + run.end,
+      run.faint ? '#9c9c9c' : ink);
+    t.setItalic(at + run.start, at + run.end, false);
+    t.setBold(at + run.start, at + run.end, false);
+  });
+  return para;
 }
 
 /**
@@ -6256,15 +6325,19 @@ function slipLook_(slip) {
 var SLIP_PAGE_ = 648;
 
 function slipHeight_(slip) {
-  // The name sits larger, the date and the line about the locker
-  // smaller, and a hand-off runs to two lines every time.
-  let tall = 18 + 13 + 14;
-  tall += (slip.jobs || []).length * 15;
-  tall += slip.working ? 15 + 13 : 15;
-  tall += (slip.passOff || []).length * 30;
-  // The padding above and below, the border, and the blank paragraph
-  // that sits between one box and the next.
-  return tall + 29;
+  /* A line in a Doc stands about half as tall again as its type, and a
+   * line carrying stars stands as tall as the largest of them. So: the
+   * name, the line the date shares with the stars and the thank you,
+   * the lines of job, the hours, the smaller line about the locker, and
+   * a hand-off at two lines because it always wraps.
+   */
+  let tall = 19 + 18;
+  tall += (slip.jobs || []).length * 17;
+  tall += slip.working ? 16 + 14 : 16;
+  tall += (slip.passOff || []).length * 32;
+  // The padding above and below, the border, and the small blank
+  // paragraph that sits between one box and the next.
+  return tall + 25;
 }
 
 function buildLockerSlips(dateStr) {
@@ -6292,17 +6365,21 @@ function buildLockerSlips(dateStr) {
   body.appendParagraph(title).setHeading(DocumentApp.ParagraphHeading.HEADING1);
   dropBlankTop_(body);
   body.appendParagraph('Print and cut along the boxes.');
+  starsOnto_(body.appendParagraph(''), 31337, 11, '#13447e', 1, 9);
 
-  // The title and the line under it take the top off the first page.
-  let room = SLIP_PAGE_ - 75;
+  // The title, the line under it and the stars across it take the top
+  // off the first page.
+  let room = SLIP_PAGE_ - 90;
 
-  slips.forEach(function (slip) {
+  slips.forEach(function (slip, at) {
     const look = slipLook_(slip);
+    const seed = 7919 * (at + 3) + slip.name.length * 101;
     /* A slip that would hang off the bottom starts the next page whole.
      * They are printed to be cut up, and half a slip is no use to the
      * child whose locker it is. */
     const tall = slipHeight_(slip);
     if (tall < SLIP_PAGE_ && room - tall < 0) {
+      fillTheSky_(body, room, seed, look.ink);
       body.appendPageBreak();
       room = SLIP_PAGE_;
     }
@@ -6312,7 +6389,7 @@ function buildLockerSlips(dateStr) {
     table.setBorderWidth(1.5);
     if (table.setBorderColor) table.setBorderColor(look.edge);
     const cell = table.getCell(0, 0);
-    cell.setPaddingTop(6).setPaddingBottom(6).setPaddingLeft(10).setPaddingRight(10);
+    cell.setPaddingTop(5).setPaddingBottom(5).setPaddingLeft(10).setPaddingRight(10);
     if (cell.setBackgroundColor) cell.setBackgroundColor(look.tint);
 
     const star = glyph_('star');
@@ -6321,8 +6398,25 @@ function buildLockerSlips(dateStr) {
       (slip.where ? '   (' + slip.where + ')' : '') + '  ' + star);
     head.editAsText().setBold(true).setFontSize(13).setForegroundColor(look.ink);
 
+    /* The date, the stars and the thank you share one line.
+     *
+     * The right half of this line is empty on every slip there has ever
+     * been, which is where the stars go, and putting the thank you on
+     * the end of it rather than on a line of its own is what keeps the
+     * morning on the same number of sheets of paper as before.
+     */
     const when = cell.appendParagraph(longDate_(dateVal));
     when.editAsText().setBold(false).setFontSize(9.5).setForegroundColor('#666666');
+    starsOnto_(when, seed + 1, 4, look.ink, 5, 0, 12);
+    const said = when.getText() + '     ' + look.cheer;
+    const from = when.getText().length + 5;
+    when.setText(said);
+    when.editAsText()
+      .setItalic(from, said.length - 1, true)
+      .setBold(from, said.length - 1, false)
+      .setFontSize(from, said.length - 1, 10)
+      .setForegroundColor(from, said.length - 1, look.ink);
+    starsOnto_(when, seed + 2, 2, look.ink, 3, 0, 12);
 
     slip.jobs.forEach(function (j) {
       const p = cell.appendParagraph(star + ' ' + j);
@@ -6348,16 +6442,38 @@ function buildLockerSlips(dateStr) {
       p.editAsText().setBold(true);
     });
 
-    // Last line, and the only one on the slip that is not an instruction.
-    const cheer = cell.appendParagraph(look.cheer + '  ' + star);
-    cheer.editAsText().setBold(false).setItalic(true).setFontSize(10)
-      .setForegroundColor(look.ink);
-
-    body.appendParagraph('');
+    /* The space between one box and the next, where she cuts. A space
+     * rather than nothing, because a size has to be set on something,
+     * and small because this is a gap, not a line. */
+    body.appendParagraph(' ').editAsText().setFontSize(8);
   });
+  // The foot of the last page, which is usually the emptiest of all.
+  fillTheSky_(body, room, 104729, '#13447e');
 
   doc.saveAndClose();
   return { url: doc.getUrl(), name: title, slips: slips.length };
+}
+
+/**
+ * What goes in the white space at the bottom of a page: a few lines of
+ * stars, wider apart than the ones on a slip, each line starting
+ * somewhere else across the page.
+ *
+ * Nothing is ever put between two boxes, where she cuts.
+ */
+function fillTheSky_(body, room, seed, ink) {
+  const lines = Math.min(4, Math.floor((room - 24) / 26));
+  if (lines < 1) return 0;
+  const r = starRand_(seed + 13);
+  for (let i = 0; i < lines; i++) {
+    const p = body.appendParagraph('');
+    p.setLineSpacing(1.4);
+    /* Wide rather than tall: the room at the foot of a page is a strip,
+     * so the stars run across it. */
+    starsOnto_(p, seed + i * 37, 8 + Math.floor(r() * 6), ink,
+      2 + Math.floor(r() * 18), 9);
+  }
+  return lines;
 }
 
 /* =========================================================

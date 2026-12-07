@@ -262,15 +262,29 @@ function makeMock() {
       setSpacingBefore: function () { return this; },
       setSpacingAfter: function () { return this; },
       setText: function (x) { this.t = x; return this; },
+      getText: function () { return String(this.t == null ? '' : this.t); },
       asParagraph: function () { return this; },
       editAsText: function () {
         const self = this;
+        /* Every one of these takes the whole paragraph or a run inside
+         * it, the way the real Text does: setFontSize(10) or
+         * setFontSize(4, 6, 10). A run is recorded on .runs, so a test
+         * can look at one star without the rest of the line. */
+        const ranged = function (key, whole) {
+          return function (a, b, c) {
+            if (c === undefined && b === undefined) { whole(a); return text; }
+            const run = { start: a, end: b };
+            run[key] = c;
+            (self.runs = self.runs || []).push(run);
+            return text;
+          };
+        };
         const text = {
-          setBold: function (v) { self.b = (v !== false); return text; },
-          setFontSize: function (n) { self.size = n; return text; },
-          setFontFamily: function (f) { self.font = f; return text; },
-          setForegroundColor: function (c) { self.color = c; return text; },
-          setItalic: function (v) { self.i = (v !== false); return text; }
+          setBold: ranged('bold', function (v) { self.b = (v !== false); }),
+          setFontSize: ranged('size', function (n) { self.size = n; }),
+          setFontFamily: ranged('font', function (f) { self.font = f; }),
+          setForegroundColor: ranged('color', function (c) { self.color = c; }),
+          setItalic: ranged('italic', function (v) { self.i = (v !== false); })
         };
         return text;
       }
