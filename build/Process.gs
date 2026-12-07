@@ -30,7 +30,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 j';
+var BUILD_ = '2026-12-07 a';
 
 var HEADERS = {};
 

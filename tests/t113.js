@@ -15,9 +15,16 @@ setSetting_('Applicants Spreadsheet Link','');
 clearReadCache_();
 
 // A Tuesday morning spent in meetings, and a clear afternoon.
-const day=(d,h,mi)=>new Date(2026,11,d,h,mi,0,0);
-const TUE=1, WED=2;   // 1 December 2026 is a Tuesday
-ok(WEEKDAYS_[day(TUE,9,0).getDay()]==='Tuesday','1 December 2026 is a Tuesday');
+/* The week is counted from the next Tuesday to come, never from a date
+ * written into the test: a held send is refused once its time has gone
+ * by, so a fixed date passes until the day it quietly stops. */
+const firstTue=(()=>{const t=new Date();t.setHours(0,0,0,0);
+  do{t.setDate(t.getDate()+1);}while(t.getDay()!==2);return t;})();
+const day=(d,h,mi)=>new Date(firstTue.getFullYear(),firstTue.getMonth(),
+  firstTue.getDate()+(d-1),h,mi,0,0);
+const TUE=1, WED=2;
+ok(WEEKDAYS_[day(TUE,9,0).getDay()]==='Tuesday',
+   'the week starts on Tuesday '+dateKey_(day(TUE,9,0))+', which is still to come');
 global.__events=[
   {title:'Tour debrief',start:day(TUE,9,30),end:day(TUE,10,15)},
   {title:'Admissions committee',start:day(TUE,10,15),end:day(TUE,11,0)},

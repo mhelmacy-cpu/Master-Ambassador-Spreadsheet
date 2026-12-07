@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-02 j';
+var BUILD_ = '2026-12-07 a';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -6182,6 +6182,9 @@ function lockerSlipData_(dateVal) {
         // and a guide is told who they are walking with.
         return jobLine_(j, partnerOf);
       }),
+      // The jobs themselves, not the written lines, so the slip can be
+      // coloured by what the child is actually doing.
+      kinds: grouped[name].map(function (j) { return j.job; }),
       // When this one starts and when they are actually finished, which
       // is their own job's hours and not the tour's. A greeter is at the
       // door at 8:15 and back in class at 8:45.
@@ -6197,6 +6200,71 @@ function lockerSlipData_(dateVal) {
       })()
     };
   });
+}
+
+/* ---------------------------------------------------------
+ * What a slip looks like
+ *
+ * These go on locker doors the afternoon before, in a corridor, among
+ * everything else taped to a locker, and a plain box of bold text is
+ * easy to walk straight past. Stars round the name, a colour for the
+ * job and a line at the end that says thank you cost no extra paper.
+ *
+ * The stars are written as code points rather than as characters: these
+ * files are pasted into the editor by hand, and anything that is not
+ * plain ASCII corrupts on the way in.
+ * --------------------------------------------------------- */
+
+var SLIP_GLYPHS_ = { star: 9733, openStar: 9734, dot: 8226 };
+
+function glyph_(name) {
+  return String.fromCharCode(SLIP_GLYPHS_[name] || 42);
+}
+
+/**
+ * The colours on one slip, chosen by what the child is doing.
+ *
+ * It is decoration first, but a printed pile also sorts itself by eye:
+ * the guides are blue, the panel green, the door orange. On a black and
+ * white printer they all come out as a light grey box, which is the
+ * same slip it was before.
+ */
+function slipLook_(slip) {
+  const kinds = [].concat(slip && slip.kinds || []);
+  const has = function (j) { return kinds.indexOf(j) !== -1; };
+  if (has(JOBS.GUIDE)) {
+    return { edge: '#3c78d8', tint: '#eef4fd', ink: '#13447e',
+      cheer: 'Have a great tour!' };
+  }
+  if (has(JOBS.PANELIST)) {
+    return { edge: '#6aa84f', tint: '#f0f7ec', ink: '#2e5b1c',
+      cheer: 'Thank you for being on the panel!' };
+  }
+  if (has(JOBS.LOBBY) || has(JOBS.TABLE)) {
+    return { edge: '#e69138', tint: '#fdf4e9', ink: '#8a4f08',
+      cheer: 'Thank you for being the first face they see!' };
+  }
+  return { edge: '#8e7cc3', tint: '#f4f0fa', ink: '#4c2f83',
+    cheer: 'Thank you for taking them on!' };
+}
+
+/**
+ * Roughly how tall a slip will be, in points, so that one is never cut
+ * in half by a page break. Letter paper less an inch of margin top and
+ * bottom leaves 648, and the title takes the top off the first page.
+ */
+var SLIP_PAGE_ = 648;
+
+function slipHeight_(slip) {
+  // The name sits larger, the date and the line about the locker
+  // smaller, and a hand-off runs to two lines every time.
+  let tall = 18 + 13 + 14;
+  tall += (slip.jobs || []).length * 15;
+  tall += slip.working ? 15 + 13 : 15;
+  tall += (slip.passOff || []).length * 30;
+  // The padding above and below, the border, and the blank paragraph
+  // that sits between one box and the next.
+  return tall + 29;
 }
 
 function buildLockerSlips(dateStr) {
@@ -6225,32 +6293,65 @@ function buildLockerSlips(dateStr) {
   dropBlankTop_(body);
   body.appendParagraph('Print and cut along the boxes.');
 
+  // The title and the line under it take the top off the first page.
+  let room = SLIP_PAGE_ - 75;
+
   slips.forEach(function (slip) {
-    const cell = body.appendTable([['']]).getCell(0, 0);
+    const look = slipLook_(slip);
+    /* A slip that would hang off the bottom starts the next page whole.
+     * They are printed to be cut up, and half a slip is no use to the
+     * child whose locker it is. */
+    const tall = slipHeight_(slip);
+    if (tall < SLIP_PAGE_ && room - tall < 0) {
+      body.appendPageBreak();
+      room = SLIP_PAGE_;
+    }
+    room -= tall;
+
+    const table = body.appendTable([['']]);
+    table.setBorderWidth(1.5);
+    if (table.setBorderColor) table.setBorderColor(look.edge);
+    const cell = table.getCell(0, 0);
     cell.setPaddingTop(6).setPaddingBottom(6).setPaddingLeft(10).setPaddingRight(10);
+    if (cell.setBackgroundColor) cell.setBackgroundColor(look.tint);
 
+    const star = glyph_('star');
     const head = cell.getChild(0).asParagraph();
-    head.setText(slip.name.toUpperCase() + (slip.where ? '   (' + slip.where + ')' : ''));
-    head.editAsText().setBold(true);
+    head.setText(star + '  ' + slip.name.toUpperCase() +
+      (slip.where ? '   (' + slip.where + ')' : '') + '  ' + star);
+    head.editAsText().setBold(true).setFontSize(13).setForegroundColor(look.ink);
 
-    cell.appendParagraph(longDate_(dateVal));
-    slip.jobs.forEach(function (j) { cell.appendParagraph(j); });
+    const when = cell.appendParagraph(longDate_(dateVal));
+    when.editAsText().setBold(false).setFontSize(9.5).setForegroundColor('#666666');
+
+    slip.jobs.forEach(function (j) {
+      const p = cell.appendParagraph(star + ' ' + j);
+      p.editAsText().setBold(true).setFontSize(11.5).setForegroundColor(look.ink);
+    });
     if (slip.working) {
       cell.appendParagraph(capitalize_(reportTo) + ' ' + (slip.comeAt || reportAt) +
-        '. Back in class by ' + (slip.backBy || endTime) + '.');
+        '. Back in class by ' + (slip.backBy || endTime) + '.')
+        .editAsText().setBold(true);
       /* They used to be told to bring everything for class down with
        * them, because they went straight from the tour into a lesson.
        * They can go to their locker on the way instead, which is one
        * less thing to carry round a tour. */
       cell.appendParagraph('Nothing to bring down. You can go to your locker ' +
-        'after the tour.');
+        'after the tour.')
+        .editAsText().setBold(false).setFontSize(9.5).setForegroundColor('#666666');
     } else {
-      cell.appendParagraph('Stay in your class until the time below.');
+      cell.appendParagraph('Stay in your class until the time below.')
+        .editAsText().setBold(true);
     }
     (slip.passOff || []).forEach(function (line) {
       const p = cell.appendParagraph(line);
       p.editAsText().setBold(true);
     });
+
+    // Last line, and the only one on the slip that is not an instruction.
+    const cheer = cell.appendParagraph(look.cheer + '  ' + star);
+    cheer.editAsText().setBold(false).setItalic(true).setFontSize(10)
+      .setForegroundColor(look.ink);
 
     body.appendParagraph('');
   });

@@ -369,7 +369,7 @@ function makeMock() {
           const widths = [];
           const heights = [];
           const slot = { widths: widths, heights: heights, table: true, rows: grid.length,
-            cols: (grid[0] || []).length };
+            cols: (grid[0] || []).length, cells: grid };
           global.__docTables.push(slot);
           global.__docTable = slot;
           kids.push(slot);
@@ -389,6 +389,7 @@ function makeMock() {
               widths[i] = w; global.__docTable = slot; return t;
             },
             setBorderWidth: function (w) { slot.border = w; return t; },
+            setBorderColor: function (c) { slot.edge = c; return t; },
             setRows: function () { return t; }
           };
           return t;

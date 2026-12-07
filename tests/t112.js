@@ -131,16 +131,18 @@ ok(global.__alerts.length===1&&/Settings tab has been added/.test(global.__alert
 
 console.log('\nand so did the calendar it sends by');
 {
-  const d=new Date(2026,11,1,9,0,0,0);
+  // Tomorrow, not a date written in: a held send in the past is refused.
+  const soon=new Date();soon.setHours(0,0,0,0);soon.setDate(soon.getDate()+1);
+  const at=(h,mi)=>new Date(soon.getFullYear(),soon.getMonth(),soon.getDate(),h,mi,0,0);
+  const d=at(9,0);
   global.__events=[
-    {title:'Admissions committee',start:new Date(2026,11,1,9,30),
-     end:new Date(2026,11,1,10,15)},
-    {title:'Parent call',start:new Date(2026,11,1,10,15),end:new Date(2026,11,1,11,0)}];
+    {title:'Admissions committee',start:at(9,30),end:at(10,15)},
+    {title:'Parent call',start:at(10,15),end:at(11,0)}];
   const when=sendSuggestions_(d);
   ok(when.length>0,'it suggests '+when.length+' time(s) here too');
   ok(/after/.test(when[0].why),'the first is "'+when[0].why+'"');
   global.__triggers.length=0;
-  api_scheduleScheduling(['2'],'5-8',[],isoLocal_(new Date(2026,11,3,13,15)));
+  api_scheduleScheduling(['2'],'5-8',[],isoLocal_(at(13,15)));
   ok(global.__triggers.length===1,'and a held send makes its trigger');
   api_cancelScheduledSend();
   ok(global.__triggers.length===0,'which it takes away again');
