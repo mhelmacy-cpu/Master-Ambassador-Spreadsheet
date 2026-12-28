@@ -45,7 +45,7 @@ var SHEETS = {
 /* Bumped every time these two files change, so "Check This Script" can say
  * which copy is in the editor. If the number it reports is not the one you
  * were told to paste, the paste did not land. */
-var BUILD_ = '2026-12-07 b';
+var BUILD_ = '2026-12-28 a';
 
 var HEADERS = {};
 HEADERS[SHEETS.AMBASSADORS] = ['First Name', 'Last Name', 'Homeroom', 'Split', 'Grade', 'Advisor',
@@ -229,6 +229,7 @@ var DEFAULT_SETTINGS = [
   /* Where a sheet of her own goes: one file per child, which she
    * writes on while she is on the telephone and then prints. */
   ['Basic Info Sheets Folder', 'Basic Info Sheets'],
+  ['Combined PDFs Folder', 'Combined Transcripts'],
   /* The spreadsheet the application data formatter fills, which is
    * where the applicants' names come from so she does not type them.
    * Blank reads the Applicants tab in this spreadsheet instead. The
@@ -10633,11 +10634,13 @@ var BASIC_INFO_FOLDERS_ = {
   'K/Pre-K': 'Pre-K and K'
 };
 
-function basicInfoFolder_() {
-  const want = trim_(setting_('Basic Info Sheets Folder', 'Basic Info Sheets')) ||
-    'Basic Info Sheets';
-  /* A link to a folder, or its id, means that folder and no other,
-   * which is the way to say which one when she has two of a name. */
+/**
+ * A folder by the name she put in Settings, made if it is not there.
+ *
+ * A link to a folder, or its id, means that folder and no other, which
+ * is the way to say which one she means when she has two of a name.
+ */
+function folderNamed_(want, which) {
   const id = (/\/folders\/([a-zA-Z0-9_-]{15,})/.exec(want) || [])[1] ||
     (/^[a-zA-Z0-9_-]{25,}$/.test(want) ? want : '');
   if (id) {
@@ -10645,12 +10648,18 @@ function basicInfoFolder_() {
       return DriveApp.getFolderById(id);
     } catch (err) {
       throw new Error('That folder link in Settings could not be opened. Check ' +
-        'Basic Info Sheets Folder. (' + err.message + ')');
+        which + '. (' + err.message + ')');
     }
   }
   const found = DriveApp.getFoldersByName(want);
   if (found.hasNext()) return found.next();
   return DriveApp.createFolder(want);
+}
+
+function basicInfoFolder_() {
+  const want = trim_(setting_('Basic Info Sheets Folder', 'Basic Info Sheets')) ||
+    'Basic Info Sheets';
+  return folderNamed_(want, 'Basic Info Sheets Folder');
 }
 
 /**
@@ -11078,6 +11087,469 @@ function showBasicInfoDialog() {
     'document.getElementById("f").files=ev.dataTransfer.files;took();});' +
     '<\/script>';
   dialog_(html, 'Basic Info Sheets', 680, 720, true);
+}
+
+/* =========================================================
+ * Putting a pile of PDFs together
+ *
+ * A child's transcripts come down out of Ravenna a file at a time, a
+ * year or a term in each, and what she wants on her desk is one
+ * document with the earliest first. This takes the pile, works out when
+ * each file is from, puts them in that order and hands back one file.
+ *
+ * What it will not do is guess quietly. Every file is listed with what
+ * was found on it, anything it cannot place is said so and left at the
+ * end rather than dropped somewhere misleading in the middle, and the
+ * order is hers to change before a file is made.
+ * ========================================================= */
+
+/** Pre-K before K, K before the first grade, numbers after that. */
+function gradeRank_(said) {
+  const t = trim_(said).toLowerCase();
+  if (/^pre-?k$|^pk$/.test(t)) return -1;
+  if (/^k$|^kindergarten$/.test(t)) return 0;
+  const n = parseInt(t, 10);
+  return isNaN(n) || n < 1 || n > 12 ? null : n;
+}
+
+/* The autumn, the winter, the spring and the summer, however the
+ * school that wrote the transcript happens to name them. */
+var TERM_WORDS_ = [
+  [/\bfall\b|\bautumn\b|\bq1\b|\bquarter 1\b|\bt1\b|\btrimester 1\b|\bsemester 1\b|\bsem 1\b|\bfirst (?:quarter|trimester|semester)\b/, 1],
+  [/\bwinter\b|\bq2\b|\bquarter 2\b|\bt2\b|\btrimester 2\b|\bsecond (?:quarter|trimester)\b/, 2],
+  [/\bspring\b|\bq3\b|\bquarter 3\b|\bt3\b|\btrimester 3\b|\bsemester 2\b|\bsem 2\b|\bthird (?:quarter|trimester)\b|\bsecond semester\b/, 3],
+  [/\bsummer\b|\bq4\b|\bquarter 4\b|\bfourth quarter\b/, 4]
+];
+
+var TERM_SAID_ = { 1: 'Fall', 2: 'Winter', 3: 'Spring', 4: 'Summer' };
+
+/**
+ * When one file is from: the school year, the part of the year, and
+ * the grade, read off its name first and its first page second.
+ *
+ * The name wins, because she is the one who wrote "Bergman 2023-2024
+ * Grade 6" on it. The page is asked only where the name says nothing,
+ * and there the earliest year is taken: a transcript lists every year
+ * the child has been at the school, and the first of them is where it
+ * starts.
+ */
+function transcriptWhen_(name, text) {
+  const read = function (raw, earliest) {
+    const said = (' ' + String(raw == null ? '' : raw) + ' ')
+      .replace(/[_.,()\[\]]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+    const got = { year: null, month: null, term: null, grade: null };
+
+    /* A school year, written any of the ways a school writes one:
+     * 2023-2024, 2023-24, 2023/24. */
+    let m = /\b(19|20)(\d{2}) ?[-\/] ?(?:19|20)?\d{2}\b/.exec(said);
+    if (m) {
+      got.year = Number(m[1] + m[2]);
+    } else if ((m = /\b(\d{1,2})[-\/](\d{1,2})[-\/]((?:19|20)\d{2})\b/.exec(said))) {
+      got.year = Number(m[3]);
+      got.month = Number(m[1]);
+    } else if ((m = /\b((?:19|20)\d{2})[-\/](\d{1,2})[-\/](\d{1,2})\b/.exec(said))) {
+      got.year = Number(m[1]);
+      got.month = Number(m[2]);
+    } else {
+      const years = said.match(/\b(?:19|20)\d{2}\b/g);
+      if (years && years.length) {
+        const nums = years.map(Number);
+        got.year = earliest ? Math.min.apply(null, nums) : nums[0];
+      }
+    }
+
+    // A month by name, which places a file inside its year.
+    if (got.month === null) {
+      MONTHS_.forEach(function (mon, i) {
+        if (got.month !== null) return;
+        const short = mon.toLowerCase().slice(0, 3);
+        if (new RegExp('\\b' + short + '[a-z]* ').test(said)) got.month = i + 1;
+      });
+    }
+
+    TERM_WORDS_.forEach(function (pair) {
+      if (got.term === null && pair[0].test(said)) got.term = pair[1];
+    });
+
+    /* The grade, but only where the word grade is beside it: a K on its
+     * own is somebody's middle initial as often as it is kindergarten.
+     */
+    m = /\bgrade ?(pre-?k|k|\d{1,2})\b/.exec(said) ||
+      /\b(pre-?k|k|\d{1,2})(?:st|nd|rd|th)? grade\b/.exec(said) ||
+      /\bgr\.? ?(pre-?k|k|\d{1,2})\b/.exec(said) ||
+      /\bg(\d{1,2})\b/.exec(said) ||
+      /\b(pre-?k|kindergarten)\b/.exec(said);
+    if (m) got.grade = gradeRank_(m[1]);
+    return got;
+  };
+
+  const byName = read(name, false);
+  const byPage = read(text, true);
+  const out = {};
+  ['year', 'month', 'term', 'grade'].forEach(function (k) {
+    const mine = byName[k];
+    out[k] = (mine === null || mine === undefined) ? byPage[k] : mine;
+  });
+  return out;
+}
+
+/** What it found on a file, in the words she would use for it. */
+function whenSaid_(when) {
+  const bits = [];
+  const w = when || {};
+  if (w.term !== null && w.term !== undefined) bits.push(TERM_SAID_[w.term]);
+  else if (w.month) bits.push(MONTHS_[w.month - 1]);
+  if (w.year) bits.push(String(w.year));
+  if (w.grade !== null && w.grade !== undefined) {
+    bits.push(w.grade === -1 ? 'Pre-K' : (w.grade === 0 ? 'kindergarten'
+      : 'grade ' + w.grade));
+  }
+  return bits.join(', ');
+}
+
+/**
+ * The pile in the order it happened.
+ *
+ * It sorts on one thing, whichever the files themselves agree on: the
+ * school year where two of them name different years, the grade where
+ * two of them name different grades, and otherwise nothing at all,
+ * which leaves the pile in the order she picked it and says so.
+ */
+function orderTranscripts_(items) {
+  const list = [].concat(items || []).map(function (it, i) {
+    const one = it || {};
+    const when = transcriptWhen_(one.name, one.text);
+    return { at: i, name: trim_(one.name), when: when, said: whenSaid_(when) };
+  });
+
+  const differs = function (key) {
+    const seen = {};
+    let n = 0;
+    list.forEach(function (one) {
+      const v = one.when[key];
+      if (v === null || v === undefined) return;
+      if (!seen[v]) { seen[v] = true; n++; }
+    });
+    return n > 1;
+  };
+  const by = differs('year') ? 'year' : (differs('grade') ? 'grade' : '');
+
+  const has = function (v) { return v !== null && v !== undefined; };
+  const sorted = list.slice().sort(function (a, b) {
+    if (!by) return a.at - b.at;
+    const ra = a.when[by], rb = b.when[by];
+    // A file with nothing to place it by waits at the end.
+    if (!has(ra) && !has(rb)) return a.at - b.at;
+    if (!has(ra)) return 1;
+    if (!has(rb)) return -1;
+    if (ra !== rb) return ra - rb;
+    const then = by === 'year' ? ['grade', 'term', 'month'] : ['term', 'month'];
+    let out = 0;
+    then.forEach(function (k) {
+      if (out) return;
+      const va = a.when[k], vb = b.when[k];
+      if (!has(va) || !has(vb) || va === vb) return;
+      out = va - vb;
+    });
+    return out || (a.at - b.at);
+  });
+
+  return {
+    by: by,
+    placed: list.filter(function (one) { return by && has(one.when[by]); }).length,
+    files: sorted.map(function (one) {
+      return { at: one.at, name: one.name, said: one.said,
+        placed: !!(by && has(one.when[by])) };
+    })
+  };
+}
+
+function api_transcriptOrder(items) { return orderTranscripts_(items); }
+
+/* Words that are a label on a transcript rather than part of a name,
+ * so a title that ends in one is cut back to the name. */
+var TITLE_TAIL_ = new RegExp('^(?:grade|gr|year|yr|sy|transcript|transcripts|' +
+  'report|reports|card|cards|term|semester|trimester|quarter|marking|period|' +
+  'fall|autumn|winter|spring|summer|final|official|copy|and|the|for)$', 'i');
+
+/**
+ * What a pile of file names have in common, which is usually the child.
+ *
+ * "Bergman Charlie Grade 5.pdf" and "Bergman Charlie Grade 6.pdf" give
+ * "Bergman Charlie", which is what the one file should be called.
+ */
+function commonName_(names) {
+  const list = [].concat(names || []).map(function (n) {
+    return trim_(n).replace(/\.pdf$/i, '');
+  }).filter(function (n) { return n !== ''; });
+  if (!list.length) return '';
+  let out = list[0];
+  list.forEach(function (n) {
+    let i = 0;
+    while (i < out.length && i < n.length &&
+      out.charAt(i).toLowerCase() === n.charAt(i).toLowerCase()) i++;
+    out = out.slice(0, i);
+  });
+  out = trim_(out.replace(/[_]+/g, ' ').replace(/\s+/g, ' '));
+  /* A word left on the end that is a label rather than a name is no
+   * use in a title: "Bergman Charlie Grade" is what two files called
+   * "... Grade 5" and "... Grade 6" have in common, and she wants
+   * "Bergman Charlie". */
+  let last = '';
+  while (out !== last) {
+    last = out;
+    out = trim_(out.replace(/[\s_\-,.]+$/, ''));
+    const bits = out.split(' ');
+    if (bits.length > 1 && TITLE_TAIL_.test(bits[bits.length - 1])) {
+      bits.pop();
+      out = bits.join(' ');
+    }
+  }
+  // Two letters in common means they have nothing in common.
+  return out.length < 3 ? '' : out;
+}
+
+var COMBINED_FOLDER_ = 'Combined Transcripts';
+
+function combinedFolder_() {
+  const want = trim_(setting_('Combined PDFs Folder', COMBINED_FOLDER_)) ||
+    COMBINED_FOLDER_;
+  return folderNamed_(want, 'Combined PDFs Folder');
+}
+
+function api_combineSetup() {
+  return {
+    lib: BASIC_INFO_LIB_,
+    build: BUILD_,
+    folder: trim_(setting_('Combined PDFs Folder', COMBINED_FOLDER_)) ||
+      COMBINED_FOLDER_
+  };
+}
+
+/** The name on the one file, from the names of the ones that made it. */
+function api_combineName(names) {
+  const common = commonName_(names);
+  return { name: common ? common + ' transcripts' : 'Transcripts' };
+}
+
+/**
+ * The one file, saved into her folder.
+ *
+ * A file of that name already in there is never written over: she may
+ * have been through it and written on it. The new one is numbered, and
+ * the dialog says that is what happened.
+ */
+function api_combineSave(name, b64) {
+  const folder = combinedFolder_();
+  const clean = (trim_(name) || 'Transcripts').replace(/\.pdf$/i, '');
+  let title = clean + '.pdf';
+  let n = 1;
+  while (folder.getFilesByName(title).hasNext() && n < 100) {
+    n++;
+    title = clean + ' (' + n + ').pdf';
+  }
+  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64),
+    'application/pdf', title));
+  return { url: file.getUrl(), name: title, folder: folder.getUrl(),
+    folderName: folder.getName(), renamed: n > 1 };
+}
+
+/**
+ * The dialog she drops the pile into.
+ *
+ * The files are read in her browser and put together there: nothing
+ * goes to Google until she presses the button, and then only the one
+ * file that comes out.
+ */
+function showCombineDialog() {
+  const setup = api_combineSetup();
+  const html =
+    '<style>' + DIALOG_CSS_ +
+    '.drop{border:2px dashed #bbb;border-radius:6px;padding:18px;text-align:center;' +
+    'color:#555;background:#fafafa;}' +
+    '.drop.over{border-color:#a8322a;background:#fff4f3;}' +
+    'input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:6px;' +
+    'border:1px solid #bbb;border-radius:4px;}' +
+    'td button{padding:2px 8px;margin-right:4px;font-size:12px;}' +
+    '</style>' +
+    '<h2>Combine PDFs into one</h2>' +
+    '<p class="sub">Drop in a pile of transcripts and this puts them together as ' +
+    'one PDF, earliest first. It reads the school year and the grade off the file ' +
+    'names and off the first page of each one, shows you the order it worked out, ' +
+    'and lets you move anything that has landed in the wrong place before it makes ' +
+    'the file. Nothing is changed inside the pages themselves.</p>' +
+
+    '<div class="drop" id="drop" onclick="ask()">' +
+    '<b>Drop the PDFs here</b><br><span class="muted">or click to find them</span>' +
+    '<input type="file" id="f" accept="application/pdf,.pdf" multiple ' +
+    'style="display:none" onchange="took()"></div>' +
+
+    '<div id="list"></div>' +
+
+    '<label for="title" style="margin-top:12px;">What to call the one file</label>' +
+    '<input type="text" id="title" value="">' +
+
+    '<div id="out" style="margin-top:12px;"></div>' +
+    '<div id="done" style="margin-top:10px;"></div>' +
+
+    '<script>' +
+    'var SET=' + JSON.stringify(setup) + ';' +
+    'var FILES=[];var CDN=true;var READY=false;var BY="";' +
+    'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;")' +
+    '.replace(/</g,"&lt;").replace(/>/g,"&gt;");}' +
+    'function say(id,h){document.getElementById(id).innerHTML=h;}' +
+    'function fail(e){say("out","<div class=\'warn\'><b>"+' +
+    'esc(e&&e.message?e.message:e)+"</b></div>");}' +
+
+    /* The same two libraries the basic info sheets use, from the
+     * internet if the school network reaches it and from the script
+     * itself if it does not. */
+    'function pull(list,done){if(!list.length){done();return;}var one=list.shift();' +
+    'var s=document.createElement("script");s.src=SET.lib[one];' +
+    's.onload=function(){pull(list,done);};' +
+    's.onerror=function(){CDN=false;' +
+    'google.script.run.withSuccessHandler(function(code){' +
+    'var t=document.createElement("script");t.text=code;document.head.appendChild(t);' +
+    'pull(list,done);}).withFailureHandler(function(e){' +
+    'fail(new Error("The PDF tools could not be loaded, from here or from Google. "+' +
+    '"Try again, or on another network."));}).api_basicInfoLibrary(one);};' +
+    'document.head.appendChild(s);}' +
+    'function worker(done){if(CDN){window.pdfjsLib.GlobalWorkerOptions.workerSrc=' +
+    'SET.lib.worker;done();return;}' +
+    'google.script.run.withSuccessHandler(function(code){' +
+    'var url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));' +
+    'window.pdfjsLib.GlobalWorkerOptions.workerSrc=url;done();})' +
+    '.withFailureHandler(fail).api_basicInfoLibrary("worker");}' +
+    'function ready(then){if(READY){then();return;}' +
+    'say("out","<p class=\'muted\'>Getting the PDF tools...</p>");' +
+    'pull(["pdflib","pdfjs"],function(){worker(function(){READY=true;' +
+    'say("out","");then();});});}' +
+
+    /* The first page of a file as plain words, which is where the year
+     * is when it is not in the name, and how many pages it has. */
+    'function reading(bytes){return window.pdfjsLib.getDocument(' +
+    '{data:bytes.slice(0)}).promise.then(function(doc){' +
+    'return doc.getPage(1).then(function(p){return p.getTextContent();})' +
+    '.then(function(t){return {pages:doc.numPages,' +
+    'text:t.items.map(function(i){return i.str;}).join(" ").slice(0,4000)};});});}' +
+
+    'function ask(){document.getElementById("f").click();}' +
+    'function took(){var picked=document.getElementById("f").files;' +
+    'if(!picked||!picked.length)return;say("done","");' +
+    'say("out","<p class=\'muted\'>Reading "+picked.length+" file(s)...</p>");' +
+    'ready(function(){var jobs=[];FILES=[];' +
+    'for(var i=0;i<picked.length;i++){(function(file,at){' +
+    'jobs.push(file.arrayBuffer().then(function(buf){' +
+    'var bytes=new Uint8Array(buf);' +
+    'return reading(bytes).then(function(r){' +
+    'FILES[at]={name:file.name,bytes:bytes,pages:r.pages,text:r.text};})' +
+    '.catch(function(){FILES[at]={name:file.name,bytes:bytes,pages:0,text:"",' +
+    'bad:true};});}));})(picked[i],i);}' +
+    'Promise.all(jobs).then(sortThem).catch(fail);});}' +
+
+    /* The order, worked out by the script rather than here, so that the
+     * same rules are the ones the tests hold down. */
+    'function sortThem(){var bad=FILES.filter(function(f){return f.bad;});' +
+    'if(bad.length){say("out","<div class=\'warn\'><b>"+bad.length+" file(s) ' +
+    'would not open as a PDF and have been left out: "+' +
+    'esc(bad.map(function(f){return f.name;}).join(", "))+"</b></div>");' +
+    'FILES=FILES.filter(function(f){return !f.bad;});}' +
+    'if(!FILES.length){draw();return;}' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'BY=r.by;var out=[];' +
+    'r.files.forEach(function(one){var f=FILES[one.at];' +
+    'if(!f)return;f.said=one.said;f.placed=one.placed;out.push(f);});' +
+    'FILES=out;name_it();draw();})' +
+    '.withFailureHandler(fail).api_transcriptOrder(FILES.map(function(f){' +
+    'return {name:f.name,text:f.text};}));}' +
+
+    'function name_it(){var box=document.getElementById("title");' +
+    'if(box.value)return;' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'if(!box.value)box.value=r.name;}).api_combineName(' +
+    'FILES.map(function(f){return f.name;}));}' +
+
+    'function draw(){if(!FILES.length){say("list","");say("out","");return;}' +
+    'var pages=0;FILES.forEach(function(f){pages+=(f.pages||0);});' +
+    'var h="<div class=\'out\'><table>' +
+    '<tr><th>#</th><th>File</th><th>What it says</th><th>Pages</th><th></th></tr>";' +
+    'FILES.forEach(function(f,i){' +
+    'h+="<tr><td>"+(i+1)+"</td><td>"+esc(f.name)+"</td><td>"+' +
+    '(f.said?esc(f.said):"<span class=\'muted\'>nothing on it to go by</span>")+' +
+    '"</td><td>"+(f.pages||"?")+"</td><td style=\'white-space:nowrap\'>"+' +
+    '"<button class=\'ghost\' onclick=\'lift("+i+")\'>up</button>"+' +
+    '"<button class=\'ghost\' onclick=\'lower("+i+")\'>down</button>"+' +
+    '"<button class=\'ghost\' onclick=\'toss("+i+")\'>out</button></td></tr>";});' +
+    'h+="</table></div>";say("list",h);' +
+    'var how=BY==="year"?"In order of school year, earliest first."' +
+    ':(BY==="grade"?"In order of grade, lowest first."' +
+    ':"Nothing on these said when they are from, so they are in the order you ' +
+    'picked them. Move them yourself.");' +
+    'var loose=FILES.filter(function(f){return !f.placed;}).length;' +
+    'say("out","<div class=\'free\'><b>"+FILES.length+" file(s), "+pages+" page(s).' +
+    '</b> "+esc(how)+(loose&&BY?" "+loose+" could not be placed and "+' +
+    '(loose===1?"is":"are")+" at the end.":"")+"<div style=\'margin-top:8px\'>"+' +
+    '"<button onclick=\'keep()\'>Save the one file to Drive</button>"+' +
+    '"<button class=\'ghost\' onclick=\'grabIt()\'>Download it</button>"+' +
+    '"</div><span class=\'muted\'>Into "+esc(SET.folder)+". Build "+' +
+    'esc(SET.build||"?")+"</span></div>");}' +
+
+    'function lift(i){if(i<1)return;var one=FILES[i];FILES[i]=FILES[i-1];' +
+    'FILES[i-1]=one;draw();}' +
+    'function lower(i){if(i>=FILES.length-1)return;var one=FILES[i];' +
+    'FILES[i]=FILES[i+1];FILES[i+1]=one;draw();}' +
+    'function toss(i){FILES.splice(i,1);draw();}' +
+
+    /* The one file: every page of every file, in the order on the
+     * screen, with nothing about the pages themselves touched. */
+    'function merge(){var L=window.PDFLib;' +
+    'return L.PDFDocument.create().then(function(out){' +
+    'var i=0;function next(){if(i>=FILES.length)return out.save();' +
+    'var f=FILES[i++];return L.PDFDocument.load(f.bytes.slice(0))' +
+    '.then(function(src){return out.copyPages(src,src.getPageIndices());})' +
+    '.then(function(got){got.forEach(function(p){out.addPage(p);});' +
+    'return next();});}return next();});}' +
+
+    'function asText(b){var s="";' +
+    'for(var i=0;i<b.length;i+=8192){' +
+    's+=String.fromCharCode.apply(null,b.subarray(i,i+8192));}return btoa(s);}' +
+    'function titleNow(){return (document.getElementById("title").value||"")' +
+    '.replace(/\\.pdf$/i,"")||"Transcripts";}' +
+
+    'function keep(){if(!FILES.length){fail(new Error("Nothing to put together ' +
+    'yet."));return;}' +
+    'say("done","<p class=\'muted\'>Putting them together...</p>");' +
+    'merge().then(function(bytes){' +
+    'google.script.run.withSuccessHandler(function(r){' +
+    'say("done","<div class=\'free\'><b>Saved as "+esc(r.name)+".</b>"+' +
+    '(r.renamed?" A file of that name was already there, so this one is numbered ' +
+    'and the old one is untouched.":"")+"<br><a href=\'"+r.url+"\' target=\'_blank\'>' +
+    'Open it</a> &nbsp; <a href=\'"+r.folder+"\' target=\'_blank\'>Open "+' +
+    'esc(r.folderName)+"</a></div>");})' +
+    '.withFailureHandler(fail).api_combineSave(titleNow(),asText(bytes));})' +
+    '.catch(fail);}' +
+
+    'function grabIt(){if(!FILES.length){fail(new Error("Nothing to put together ' +
+    'yet."));return;}' +
+    'say("done","<p class=\'muted\'>Putting them together...</p>");' +
+    'merge().then(function(bytes){' +
+    'var a=document.createElement("a");' +
+    'a.href=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));' +
+    'a.download=titleNow()+".pdf";document.body.appendChild(a);a.click();' +
+    'say("done","<div class=\'free\'>Downloaded. If nothing came down, use the ' +
+    'save button instead: a download out of a dialog is the browser\\u2019s to ' +
+    'allow.</div>");}).catch(fail);}' +
+
+    'var zone=document.getElementById("drop");' +
+    '["dragenter","dragover"].forEach(function(e){zone.addEventListener(e,' +
+    'function(ev){ev.preventDefault();zone.className="drop over";});});' +
+    '["dragleave","drop"].forEach(function(e){zone.addEventListener(e,' +
+    'function(ev){ev.preventDefault();zone.className="drop";});});' +
+    'zone.addEventListener("drop",function(ev){' +
+    'if(!ev.dataTransfer||!ev.dataTransfer.files.length)return;' +
+    'document.getElementById("f").files=ev.dataTransfer.files;took();});' +
+    '<\/script>';
+  dialog_(html, 'Combine PDFs', 720, 700, true);
 }
 
 /* =========================================================

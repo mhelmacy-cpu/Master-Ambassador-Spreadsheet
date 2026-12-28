@@ -1997,20 +1997,76 @@ straight away, which is what the button then says.
 no calendar to read at all the whole of her calling hours counts as
 free, so she still gets times to choose from.
 
+## Combine PDFs
+
+A child's transcripts come down out of Ravenna a file at a time, a year
+or a term in each, and what she wants on her desk is one document with
+the earliest first. **Combine PDFs...** on the Process and Schedule menu
+takes the pile and makes that file.
+
+She drops the files in. Each one is read in her browser: how many pages
+it has, and the words on its first page. The order is then worked out by
+the script, not by the dialog, so that these rules are the ones the
+tests hold down:
+
+- **The school year, off the file name.** `2023-2024`, `2023-24`,
+  `2023/24`, or a plain date. The name wins over the page, because she
+  is the one who wrote "Bergman 2023-2024 Grade 6" on it.
+- **The first page, where the name says nothing.** A file called
+  `scan0002.pdf` is placed by what is printed on it. There the
+  **earliest** year on the page is taken: a transcript lists every year
+  the child has been at the school, and the first of them is where that
+  transcript starts.
+- **The grade, where nothing names a year at all.** Pre-K, then
+  kindergarten, then 1 to 12. A grade is only read where the word grade,
+  `gr` or `g` is beside it, because a K on its own is somebody's middle
+  initial as often as it is the kindergarten. `Pre-K` is taken on its
+  own, since nobody is called that.
+- **The term inside a year.** Fall, winter, spring, summer, and the
+  quarters, trimesters and semesters that mean the same thing.
+
+**It sorts on one thing, whichever the files agree on**, and says which:
+the year where two of them name different years, the grade where two of
+them name different grades, and otherwise nothing at all, which leaves
+the pile in the order she picked it and says so on the screen. **A file
+it cannot place waits at the end** rather than landing somewhere
+misleading in the middle, and is listed as one to look at.
+
+Then the list is on the screen, a row per file, with what was found on
+it and its page count, and up, down and out beside each one. **Nothing
+is decided for her that she cannot undo before the file is made.**
+
+The file itself is put together in her browser with pdf-lib, every page
+of every file in the order on the screen, with nothing inside the pages
+touched. It saves into **Combined Transcripts** (or whatever Settings
+says under `Combined PDFs Folder`), named for what the file names have
+in common: `Bergman_Charlie_Grade 5.pdf` and `Bergman_Charlie_Grade
+6.pdf` give "Bergman Charlie transcripts", with the label word on the
+end cut off. There is a Download button beside it, for when she wants
+the file rather than a link.
+
+**A file of that name already in the folder is never written over.** The
+new one is numbered and the dialog says that is what happened: she goes
+through these and writes on them.
+
+The two PDF libraries are the ones the basic info sheets use, loaded the
+same way: from the internet if the school network reaches it, and from
+the script itself if it does not.
+
 ## Process and Schedule: the applications spreadsheet
 
-Two of the things in this script have nothing to do with a tour: the
-basic info sheets and the scheduling letters. They belong with the
-applications, in the spreadsheet the **application data formatter**
-fills, not in the ambassador one.
+Three of the things in this script have nothing to do with a tour: the
+basic info sheets, the pile of transcripts and the scheduling letters.
+They belong with the applications, in the spreadsheet the **application
+data formatter** fills, not in the ambassador one.
 
 So there is a third file, **`build/Process.gs`**, pasted on its own into
-that spreadsheet's script editor. Its menu is **Process and Schedule**
-and it has two items, Basic Info Sheets and Scheduling Emails, plus
-"Make a Settings Tab".
+that spreadsheet's script editor. Its menu is **Process and Schedule**:
+Paste Applicants In, Basic Info Sheets, Combine PDFs and Scheduling
+Emails, plus "Make a Settings Tab".
 
 **It is not written by hand.** `tools/make_process.py` reads
-`build/Data.gs` and `build/App.gs`, starts from those two dialogs,
+`build/Data.gs` and `build/App.gs`, starts from those dialogs,
 follows everything they call until nothing is left over, and writes the
 result with a menu of its own. One source, two pastes. Two lines read
 differently there, and the build stops if either stops being in the

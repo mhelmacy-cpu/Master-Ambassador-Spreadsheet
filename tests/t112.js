@@ -46,7 +46,11 @@ const items=[];
 global.__menus.forEach(menu=>(menu.items||[]).forEach(i=>items.push(i.label)));
 ok(global.__menus[0].title==='Process and Schedule','called "'+global.__menus[0].title+'"');
 ok(items.join(' | ')==='Paste Applicants In... | Basic Info Sheets... | '+
-   'Scheduling Emails... | Make a Settings Tab','with: '+items.join(', '));
+   'Combine PDFs... | Scheduling Emails... | Make a Settings Tab',
+   'with: '+items.join(', '));
+ok(typeof showCombineDialog==='function'&&typeof api_transcriptOrder==='function'&&
+   typeof api_combineSave==='function',
+   'and everything the new one needs came across with it');
 
 console.log('\nit reads the tabs it finds beside it, with no link to anywhere');
 ok(setting_('Applicants Spreadsheet Link','')==='',

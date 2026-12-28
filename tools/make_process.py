@@ -22,8 +22,8 @@ OUT = 'build/Process.gs'
 # What the small script has to be able to do. Everything these call, and
 # everything those call, comes with them.
 WANTED = [
-    'showBasicInfoDialog', 'showSchedulingDialog', 'showPasteDialog',
-    'onOpen', 'setUpProcessAndSchedule',
+    'showBasicInfoDialog', 'showCombineDialog', 'showSchedulingDialog',
+    'showPasteDialog', 'onOpen', 'setUpProcessAndSchedule',
 ]
 
 # Lines that read differently in this build, each one checked: if the
@@ -48,7 +48,8 @@ EXTRA = r'''
 /**
  * The menu, which is the whole of this script's front door.
  *
- * Two things only: putting her lines on a basic info sheet, and the
+ * Pasting a morning of applicants in, putting her lines on a basic info
+ * sheet, putting a pile of transcripts together as one file, and the
  * scheduling letters. The applicants are read off the processed tabs in
  * this spreadsheet, so nothing here keeps a list of its own.
  */
@@ -56,6 +57,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Process and Schedule')
     .addItem('Paste Applicants In...', 'showPasteDialog')
     .addItem('Basic Info Sheets...', 'showBasicInfoDialog')
+    .addItem('Combine PDFs...', 'showCombineDialog')
     .addItem('Scheduling Emails...', 'showSchedulingDialog')
     .addSeparator()
     .addItem('Make a Settings Tab', 'setUpProcessAndSchedule')
@@ -74,7 +76,8 @@ var PROCESS_SETTINGS_ = ['Sender Display Name', 'Reply-To Email', 'Email Signatu
   'Applicants Spreadsheet Link', 'Applicants Tab 5-8', 'Applicants Tab 1-4',
   'Applicants Tab K/Pre-K', 'Calling Hours Start', 'Calling Hours End',
   'Shortest Free Run', 'Other Calendars', 'Also Busy If Title Says',
-  'Basic Info Sheet Lines', 'Basic Info Sheet Size', 'Basic Info Sheets Folder'];
+  'Basic Info Sheet Lines', 'Basic Info Sheet Size', 'Basic Info Sheets Folder',
+  'Combined PDFs Folder'];
 
 /** Only the settings this script actually reads, in her own words. */
 function processSettings_() {
